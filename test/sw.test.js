@@ -7,7 +7,16 @@ const vm = require('vm');
 const codigo = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
 
 // Executa o sw.js num ambiente falso e devolve os ouvintes registrados.
-function carregar({ add = async () => {}, match = async () => undefined, fetchFn = async () => ({ ok: true, clone() { return this; } }) } = {}) {
+// Resposta falsa que se clona para ela mesma.
+const resposta = (extra = {}) => ({
+  ok: true,
+  clone() {
+    return this;
+  },
+  ...extra,
+});
+
+function carregar({ add = async () => {}, match = async () => undefined, fetchFn = async () => resposta() } = {}) {
   const ouvintes = {},
     gravados = [],
     pedidos = [];
@@ -33,8 +42,17 @@ function carregar({ add = async () => {}, match = async () => undefined, fetchFn
 }
 
 const evento = extra => {
-  const e = { espera: null, waitUntil(p) { this.espera = p; }, respondido: null, respondWith(p) { this.respondido = p; }, ...extra };
-  return e;
+  return {
+    espera: null,
+    waitUntil(p) {
+      this.espera = p;
+    },
+    respondido: null,
+    respondWith(p) {
+      this.respondido = p;
+    },
+    ...extra,
+  };
 };
 
 test('sw: se um arquivo essencial não baixa, a instalação falha (e o worker antigo continua valendo)', async () => {
@@ -43,7 +61,11 @@ test('sw: se um arquivo essencial não baixa, a instalação falha (e o worker a
   bom.ouvintes.install(e1);
   assert.equal(await e1.espera, 'pulou');
 
-  const ruim = carregar({ add: async u => { if (u === '/style.css') throw new Error('HTTP 500'); } });
+  const ruim = carregar({
+    add: async u => {
+      if (u === '/style.css') throw new Error('HTTP 500');
+    },
+  });
   const e2 = evento();
   ruim.ouvintes.install(e2);
   await assert.rejects(e2.espera, /não baixou \/style\.css/);
@@ -59,7 +81,9 @@ test('sw: a página de aviso offline faz parte do cache inicial e existe em publ
 test('sw: navegação sem internet abre o app em "/" e a página de aviso nos demais endereços', async () => {
   const vistos = [];
   const { ouvintes } = carregar({
-    fetchFn: async () => { throw new Error('offline'); },
+    fetchFn: async () => {
+      throw new Error('offline');
+    },
     match: async u => (vistos.push(u), u === '/' ? 'copia-do-app' : u === '/offline' ? 'pagina-offline' : undefined),
   });
   const nav = url => {
@@ -72,7 +96,7 @@ test('sw: navegação sem internet abre o app em "/" e a página de aviso nos de
 });
 
 test('sw: imagens do TMDb são buscadas em modo CORS (cota real, não 7 MB por imagem opaca) e guardadas pela URL', async () => {
-  const resp = { ok: true, clone() { return this; } };
+  const resp = resposta();
   const { ouvintes, gravados, pedidos } = carregar({ fetchFn: async () => resp });
   const url = 'https://image.tmdb.org/t/p/w342/a.jpg';
   const e = evento({ request: { method: 'GET', url, mode: 'no-cors' } });
