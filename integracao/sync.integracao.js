@@ -226,7 +226,7 @@ test('login: errar a senha em sequência bloqueia (429) usando a tabela `tentati
   for (let i = 0; i < 8; i++) codigos.push((await chamar('_h/login', { body: { email: u.email, senha: 'errada' }, headers: h })).code);
   assert.deepEqual(codigos.slice(0, 5), [401, 401, 401, 401, 401]);
   assert.ok(codigos.includes(429), 'bloqueou: ' + codigos);
-  const { rows } = await pool.query("select falhas, ate from tentativas where chave like 'em:%' and ate > $1", [Date.now()]);
+  const { rows } = await pool.query("select falhas, ate from tentativas where chave like 'ei:%' and ate > $1", [Date.now()]);
   assert.ok(rows.length >= 1);
   const outro = await criarUsuario();
   await chamar('_h/login', { body: { email: outro.email, senha: 'errada' }, headers: { 'x-forwarded-for': '10.3.3.4' } });

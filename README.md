@@ -58,7 +58,7 @@ A aplicação combina um frontend estático instalável como PWA, funções serv
 | Vercel Blob | Armazenamento opcional de capas |
 | Service Worker | Cache e funcionamento offline |
 | Web Push / VAPID | Notificações de episódios novos |
-| Resend | Recuperação de senha por e-mail |
+| Resend | Recuperação de senha e confirmação de troca de e-mail |
 | ESLint | Análise estática do código |
 | Prettier | Padronização da formatação |
 | Node.js Test Runner | Testes automatizados |
@@ -84,7 +84,7 @@ A aplicação combina um frontend estático instalável como PWA, funções serv
 │       └── telas/
 │
 ├── api/                  (6 funções públicas; o resto começa com _ e não conta no limite da Vercel)
-│   ├── auth.js           (login, logout, cadastro, esqueci, redefinir, conta)
+│   ├── auth.js           (login, logout, cadastro, esqueci, redefinir, conta, confirmaremail)
 │   ├── sync.js           (sincronização + envio de capa)
 │   ├── dados.js          (biblioteca, health check e push)
 │   ├── tmdb.js           (consultas TMDb + importação)
@@ -228,7 +228,7 @@ A importação utiliza a API do TMDb para localizar os títulos. Duplicados são
 - Política de divulgação de vulnerabilidades em [`SECURITY.md`](SECURITY.md).
 - Bloqueio temporário contra tentativas de login.
 - Recuperação de senha por e-mail.
-- Alteração de senha e e-mail.
+- Alteração de senha e e-mail (com o Resend ativo, o e-mail novo só vale depois de confirmado por um link enviado a ele).
 - Encerramento de sessões em todos os dispositivos.
 - Exclusão completa da conta e dos respectivos dados.
 
@@ -395,7 +395,7 @@ neon/migracoes/
 Exemplo:
 
 ```text
-neon/migracoes/008_descricao.sql
+neon/migracoes/009_descricao.sql
 ```
 
 Depois, regenere o schema consolidado utilizando:
@@ -425,6 +425,7 @@ Configure as variáveis em **Vercel → Settings → Environment Variables**.
 | `RESEND_API_KEY` | Não | Integração com Resend |
 | `ALERTA_EMAIL` | Não | Recebe um e-mail quando o cron diário falha (usa o Resend) |
 | `EMAIL_FROM` | Não | Endereço de envio dos e-mails |
+| `IP_CABECALHO` | Não | Cabeçalho com o IP real do cliente, só se houver outro proxy na frente da Vercel (ex.: `cf-connecting-ip`). Padrão: `x-forwarded-for` |
 | `ADOTAR_DADOS_ANTIGOS` | Não | Migração de dados de versões antigas |
 | `CADASTRO_ABERTO` | Não | Controle de novos cadastros |
 
@@ -465,6 +466,14 @@ Para habilitar:
 5. Realize um novo deploy.
 
 Os links de recuperação possuem validade de uma hora, são utilizados uma única vez e encerram as sessões abertas.
+
+Com o Resend configurado, **trocar o e-mail** da conta também passa por confirmação: a pessoa pede a troca em *Minha conta*, recebe um link no endereço **novo** (validade de uma hora, uso único) e o e-mail só muda quando o link é aberto. Assim, um erro de digitação não tira a recuperação de senha. Sem o Resend, a troca continua imediata.
+
+> **Atualizando um site que já está no ar?** A confirmação usa a tabela `troca_email` (migração `008_troca_email.sql`). Rode `npm run migrar` (ou o `neon/schema.sql` no SQL Editor do Neon) **antes** do deploy.
+
+### Bloqueio de tentativas de login
+
+O limite principal é por **par e-mail + IP** (5 erros seguidos bloqueiam por 15 min, dobrando a cada 3 erros extras, até 24 h). Assim, quem erra a senha de outra pessoa só bloqueia a si mesmo, e não o dono da conta. Existem ainda dois limites mais altos como rede de segurança: 30 erros por e-mail (contra ataques vindos de muitos IPs) e 100 por IP (varredura de muitos e-mails; alto de propósito por causa do CGNAT das operadoras).
 
 ### Notificações push
 

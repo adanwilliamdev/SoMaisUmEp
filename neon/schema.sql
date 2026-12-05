@@ -172,6 +172,19 @@ alter table titulos add column if not exists situacao text;
 alter table titulos drop constraint if exists titulos_situacao_valida;
 alter table titulos add constraint titulos_situacao_valida check (situacao is null or situacao in ('pausada', 'abandonada'));
 
+-- ===== 008_troca_email.sql =====
+-- 008: confirmação da troca de e-mail. Seguro rodar de novo.
+-- Quem pede para trocar o e-mail recebe um link NO ENDEREÇO NOVO; só quando o link é aberto a troca vale.
+-- Assim, um erro de digitação não tira da pessoa a recuperação de senha. Como em reset_senha, o banco guarda só o hash do token.
+create table if not exists troca_email (
+  token_hash text primary key,
+  user_id    text not null references usuarios(id) on delete cascade,
+  novo_email text not null,
+  expira     bigint not null,
+  criado     bigint not null
+);
+create index if not exists troca_email_user_idx on troca_email (user_id);
+
 -- ===== controle de migrações =====
 create table if not exists migracoes (id text primary key, aplicada bigint not null);
 insert into migracoes (id, aplicada) values ('001_inicial', (extract(epoch from now()) * 1000)::bigint) on conflict (id) do nothing;
@@ -181,3 +194,4 @@ insert into migracoes (id, aplicada) values ('004_chave_por_usuario', (extract(e
 insert into migracoes (id, aplicada) values ('005_avisos_push', (extract(epoch from now()) * 1000)::bigint) on conflict (id) do nothing;
 insert into migracoes (id, aplicada) values ('006_verificacao_proximo', (extract(epoch from now()) * 1000)::bigint) on conflict (id) do nothing;
 insert into migracoes (id, aplicada) values ('007_integridade_e_situacao', (extract(epoch from now()) * 1000)::bigint) on conflict (id) do nothing;
+insert into migracoes (id, aplicada) values ('008_troca_email', (extract(epoch from now()) * 1000)::bigint) on conflict (id) do nothing;

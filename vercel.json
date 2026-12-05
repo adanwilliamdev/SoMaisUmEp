@@ -12,6 +12,7 @@
     { "source": "/api/esqueci", "destination": "/api/auth?a=esqueci" },
     { "source": "/api/redefinir", "destination": "/api/auth?a=redefinir" },
     { "source": "/api/conta", "destination": "/api/auth?a=conta" },
+    { "source": "/api/confirmar-email", "destination": "/api/auth?a=confirmaremail" },
     { "source": "/api/capa", "destination": "/api/sync?r=capa" }
   ],
   "cleanUrls": true,
@@ -45,6 +46,8 @@
           "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
         },
         { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "Cross-Origin-Opener-Policy", "value": "same-origin" },
+        { "key": "Cross-Origin-Resource-Policy", "value": "same-origin" },
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
         {
           "key": "Content-Security-Policy",

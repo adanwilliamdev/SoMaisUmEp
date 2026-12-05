@@ -28,7 +28,7 @@ module.exports = rota(
     }
 
     await sql`delete from reset_senha where user_id = ${u.id}`; // outros links pendentes deixam de valer
-    await sql`delete from tentativas where chave = ${'em:' + L.hash(u.email)}`; // quem esqueceu a senha pode ter errado várias vezes
+    await L.limparEmail(sql, u.email); // quem esqueceu a senha pode ter errado várias vezes (contador geral e o de cada IP)
     res.json({ ok: true });
   },
   true,

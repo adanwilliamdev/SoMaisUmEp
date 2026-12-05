@@ -34,4 +34,15 @@ function emailRedefinir(nome, token) {
   };
 }
 
-module.exports = { configurado, enviar, emailRedefinir, erro };
+// Enviado ao endereço NOVO: a troca só vale quando o link é aberto.
+function emailConfirmarEmail(nome, token) {
+  const link = `${baseUrl()}/#confirmar-email=${token}`;
+  return {
+    assunto: 'SóMaisUmEp: confirmar seu novo e-mail',
+    texto: `Olá, ${nome}!\n\nPara confirmar este endereço como o e-mail da sua conta, abra o link (vale por 1 hora e só funciona uma vez):\n${link}\n\nSe não foi você, ignore este e-mail: nada muda na conta.`,
+    html: `<p>Olá, ${esc(nome)}!</p><p>Para confirmar este endereço como o e-mail da sua conta, <a href="${esc(link)}">clique aqui</a>. O link vale por 1 hora e só funciona uma vez.</p><p style="color:#666">Se não foi você, ignore este e-mail: nada muda na conta.</p>`,
+    link,
+  };
+}
+
+module.exports = { configurado, enviar, emailRedefinir, emailConfirmarEmail, erro };

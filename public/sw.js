@@ -15,6 +15,7 @@ const ARQUIVOS = [
   '/style.css',
   '/tema.js',
   '/manifest.json',
+  '/offline', // página mostrada quando um link (ex.: /t/...) é aberto sem internet
   '/icons/icon.svg',
   '/icons/favicon.svg',
   '/icons/icon-192.png',
@@ -23,11 +24,13 @@ const ARQUIVOS = [
   ...MODULOS,
 ];
 
+// Se algum arquivo essencial não baixar, a instalação FALHA de propósito: o navegador mantém o service worker anterior e tenta
+// de novo na próxima visita. Antes, a falha era engolida e ficava um cache incompleto que só quebrava quando a pessoa estava offline.
 self.addEventListener('install', e => {
   e.waitUntil(
     caches
       .open(SHELL)
-      .then(c => Promise.all(ARQUIVOS.map(u => c.add(u).catch(() => {}))))
+      .then(c => Promise.all(ARQUIVOS.map(u => c.add(u).catch(err => Promise.reject(new Error('sw: não baixou ' + u + ' (' + err.message + ')'))))))
       .then(() => self.skipWaiting()),
   );
 });
@@ -56,6 +59,27 @@ async function antigoEnovo(req, nome, limite) {
       return r;
     })
     .catch(() => null);
+  return guardado || (await rede) || Response.error();
+}
+
+// Imagens de outros sites (TMDb, Vercel Blob). Um <img> comum vem como resposta "opaca", e o Chrome reserva cerca de 7 MB de cota
+// para CADA resposta opaca, qualquer que seja o tamanho real: 250 imagens poderiam estourar a cota do site e fazer o navegador apagar
+// o cache inteiro. Por isso a imagem é buscada em modo CORS (os dois servidores permitem), que ocupa só o tamanho real. Se o servidor
+// não permitir, a imagem é mostrada normalmente, só que não é guardada.
+async function imagem(req, limite = 250) {
+  const c = await caches.open(IMAGENS),
+    guardado = await c.match(req.url);
+  const rede = fetch(req.url, { mode: 'cors', credentials: 'omit' })
+    .then(r => {
+      if (r.ok) {
+        c.put(req.url, r.clone());
+        c.keys().then(ks => {
+          if (ks.length > limite) c.delete(ks[0]);
+        });
+      }
+      return r;
+    })
+    .catch(() => fetch(req).catch(() => null)); // sem CORS (ou erro): pedido original, sem guardar
   return guardado || (await rede) || Response.error();
 }
 
@@ -92,7 +116,7 @@ self.addEventListener('fetch', e => {
             }
             return r;
           })
-          .catch(() => (app ? caches.match('/') : Response.error())),
+          .catch(async () => (await caches.match(app ? '/' : '/offline')) || Response.error()), // offline: o app, ou a página de aviso
       );
       return;
     }
@@ -101,7 +125,7 @@ self.addEventListener('fetch', e => {
   }
   if (url.hostname === 'image.tmdb.org' || url.hostname.endsWith('.public.blob.vercel-storage.com')) {
     if (req.mode === 'cors') return; // imagem para o canvas (imagem do top): vai direto à rede, senão o cache devolveria a cópia "opaca" e o canvas ficaria bloqueado
-    e.respondWith(antigoEnovo(req, IMAGENS, 250));
+    e.respondWith(imagem(req));
     return;
   }
 });

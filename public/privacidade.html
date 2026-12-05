@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Privacidade · SóMaisUmEp</title>
+<meta name="description" content="Quais dados o SóMaisUmEp guarda, para quê, com quem passam e como apagar tudo.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#0b0c0e">
+<link rel="icon" href="/icons/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/tema.js"></script>
+</head>
+<body class="publico">
+<main class="pub" id="app" tabindex="-1">
+  <h1>Privacidade</h1>
+  <p>O SóMaisUmEp é um diário pessoal de séries e filmes. Aqui está, sem rodeios, o que ele guarda e o que faz com isso.</p>
+
+  <h2>O que é guardado</h2>
+  <ul>
+    <li><b>Conta:</b> seu nome, seu e-mail e a sua senha. A senha nunca é guardada como texto: só um código irreversível (hash com scrypt).</li>
+    <li><b>Sua estante:</b> séries e filmes, episódios vistos, notas, resenhas, tops, capas que você enviar e a data em que assistiu.</li>
+    <li><b>Avisos (opcional):</b> se você ligar as notificações, o endereço de envio do seu navegador, que serve só para avisar de episódios novos.</li>
+    <li><b>Segurança:</b> contadores de tentativas de entrada, ligados a uma versão embaralhada (hash) do seu e-mail e do seu IP, para barrar quem tenta adivinhar senhas. Eles são apagados automaticamente depois de alguns dias.</li>
+    <li><b>Neste aparelho:</b> um cookie de sessão (necessário para você continuar logado) e uma cópia local da sua estante, para o app abrir rápido e funcionar offline.</li>
+  </ul>
+  <p>Não há anúncios, nem ferramentas de análise ou rastreamento de terceiros.</p>
+
+  <h2>Com quem os dados passam</h2>
+  <ul>
+    <li><b>Vercel</b> hospeda o site e as capas enviadas; <b>Neon</b> guarda o banco de dados.</li>
+    <li><b>TMDB</b> fornece informações e imagens. As buscas passam pelo nosso servidor, que consulta o TMDB por você; o TMDB não recebe o seu nome nem o seu e-mail.</li>
+    <li><b>Resend</b> envia e-mails de recuperação de senha e de confirmação de troca de e-mail (só quando isso está ativado), e recebe o seu endereço de e-mail para isso.</li>
+    <li>Se você compartilhar um top, a página fica pública para quem tiver o link e mostra o seu primeiro nome. Você pode parar de compartilhar quando quiser.</li>
+  </ul>
+
+  <h2>Seus direitos e controle</h2>
+  <ul>
+    <li><b>Levar seus dados:</b> em <i>Minha conta → Backup e exportação</i> você baixa tudo em JSON, em planilha (CSV) ou em arquivo do Letterboxd.</li>
+    <li><b>Corrigir:</b> você pode trocar a senha e o e-mail na própria conta, e editar tudo o que está na sua estante.</li>
+    <li><b>Apagar:</b> em <i>Minha conta → Excluir minha conta</i>, a conta, a estante, os tops, os links de compartilhamento e as capas são apagados de vez. Não dá para desfazer.</li>
+    <li><b>Sair de tudo:</b> “Sair de todos os aparelhos” encerra as sessões em todos os lugares onde você entrou.</li>
+  </ul>
+
+  <p><a href="/">Voltar para o app</a></p>
+</main>
+</body>
+</html>

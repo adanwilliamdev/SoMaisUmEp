@@ -18,6 +18,35 @@ let tokenReset = null;
 }
 export const temTokenReset = () => !!tokenReset;
 
+// Link de confirmação de troca de e-mail: "/#confirmar-email=<token>". Também sai da barra de endereço na hora.
+let tokenEmail = null;
+{
+  const m = /^#confirmar-email=([a-f0-9]{64})$/.exec(location.hash);
+  if (m) {
+    tokenEmail = m[1];
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+}
+export const temTokenEmail = () => !!tokenEmail;
+
+// Usa o token do link: confirma no servidor e segue para o app (ou para a tela de entrar, se a pessoa não está logada).
+// Chamada uma vez, no início (main.js), antes de iniciar o app.
+export async function confirmarEmail() {
+  const token = tokenEmail;
+  tokenEmail = null;
+  let r;
+  try {
+    r = await api('/api/confirmar-email', { method: 'POST', body: { token } });
+  } catch (e) {
+    await gancho.iniciar();
+    aviso(e.message);
+    return;
+  }
+  await gancho.iniciar();
+  aviso('E-mail confirmado! Ele já é o e-mail da sua conta.');
+  if (L.usuario && r && r.email) L.usuario.email = r.email;
+}
+
 export function telaAuth(modo = 'entrar') {
   ctx.logado = false;
   document.body.classList.add('deslogado');
@@ -146,8 +175,13 @@ async function enviarConta(f) {
       telaAuth('criar');
       aviso('Conta excluída.');
     } else if (acao === 'email') {
-      L.usuario.email = r.email;
-      aviso('E-mail alterado.');
+      if (r.pendente) {
+        // O e-mail só muda quando a pessoa abre o link enviado ao endereço novo.
+        aviso('Enviamos um link de confirmação para ' + r.email + '. O e-mail só muda depois que você abri-lo (vale por 1 hora; veja também o spam).');
+      } else {
+        L.usuario.email = r.email;
+        aviso('E-mail alterado.');
+      }
       conta();
     } else {
       aviso('Senha alterada. Os outros aparelhos foram desconectados.');

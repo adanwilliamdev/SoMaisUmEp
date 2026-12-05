@@ -1,6 +1,8 @@
 const { db, rota, erro, confereSenha, hashSenha, criarSessao, encerrarSessao } = require('../_lib');
 const V = require('../_validar');
 const L = require('../_limite');
+const T = require('../_token');
+const E = require('../_email');
 
 // Ações da conta (exigem estar logado e confirmar a senha atual): { acao: 'senha' | 'email' | 'excluir', senha, ... }
 // Atenção: senha errada responde 403, nunca 401 (o 401 faria o app achar que a sessão caiu).
@@ -27,11 +29,35 @@ module.exports = rota('POST', async (req, res, u) => {
 
   if (b.acao === 'email') {
     const email = V.email(b.email);
+    const em = (e, msg) => {
+      if ((e && (e.code || (e.sourceError && e.sourceError.code))) === '23505') throw erro(msg, 409);
+      throw e;
+    };
+    // Com o envio de e-mail configurado, a troca só vale depois que a pessoa abre o link enviado ao endereço NOVO
+    // (um erro de digitação não tira a recuperação de senha). Sem o Resend, troca na hora, como antes.
+    if (E.configurado()) {
+      const [dono] = await sql`select id from usuarios where email = ${email}`;
+      if (dono && dono.id === u.id) throw erro('Este já é o e-mail da sua conta.');
+      if (dono) throw erro('Este e-mail já está em uso por outra conta.', 409);
+      const t = T.novo(),
+        agora = Date.now();
+      await sql.transaction([
+        sql`delete from troca_email where user_id = ${u.id}`,
+        sql`insert into troca_email (token_hash, user_id, novo_email, expira, criado) values (${t.hash}, ${u.id}, ${email}, ${t.expira}, ${agora})`,
+      ]);
+      try {
+        await E.enviar({ para: email, ...E.emailConfirmarEmail(u.nome, t.token) });
+      } catch (e) {
+        console.error('e-mail de confirmação:', e.message);
+        await sql`delete from troca_email where token_hash = ${t.hash}`;
+        throw erro('Não foi possível enviar o e-mail de confirmação agora. Tente de novo em instantes.', 502);
+      }
+      return res.json({ ok: true, pendente: true, email });
+    }
     try {
       await sql`update usuarios set email = ${email} where id = ${u.id}`;
     } catch (e) {
-      if ((e && (e.code || (e.sourceError && e.sourceError.code))) === '23505') throw erro('Este e-mail já está em uso por outra conta.', 409);
-      throw e;
+      em(e, 'Este e-mail já está em uso por outra conta.');
     }
     await sql`delete from reset_senha where user_id = ${u.id}`;
     return res.json({ ok: true, email });

@@ -215,4 +215,5 @@ if ('serviceWorker' in navigator) addEventListener('load', () => navigator.servi
 tema.pintaTema();
 ligarRede();
 if (conta.temTokenReset()) conta.telaAuth('redefinir');
+else if (conta.temTokenEmail()) conta.confirmarEmail();
 else iniciar();

@@ -7,7 +7,7 @@ const DIA = 864e5;
 //  - próximo lançamento de cada título, consultado no TMDb pelo servidor (_atualizar.js), para os avisos não dependerem de o app ter sido aberto;
 //  - avisos de episódios que saem hoje, por notificação push (_notificar.js), sempre DEPOIS da etapa anterior;
 //  - tentativas de login antigas e já desbloqueadas;
-//  - links de redefinição de senha vencidos;
+//  - links vencidos (redefinição de senha e confirmação de troca de e-mail);
 //  - capas do Blob que nenhum título usa mais (órfãs, com mais de 24 h para não pegar envio em andamento).
 // Cada etapa que falha não derruba as outras, mas a execução termina com erro (HTTP 500 e `falhas` na resposta), para aparecer como falha nos
 // logs da Vercel em vez de passar por sucesso. Com ALERTA_EMAIL (e o Resend configurado), também chega um e-mail; o cron roda uma vez por dia.
@@ -79,7 +79,9 @@ module.exports = rota(
     const tentativas = await apagados(
       sql`with d as (delete from tentativas where ate < ${agora} and ultima < ${agora - 2 * DIA} returning 1) select count(*)::int as n from d`,
     );
-    const links = await apagados(sql`with d as (delete from reset_senha where expira < ${agora} returning 1) select count(*)::int as n from d`);
+    const links = await apagados(
+      sql`with d as (delete from reset_senha where expira < ${agora} returning 1), e as (delete from troca_email where expira < ${agora} returning 1) select (select count(*) from d)::int + (select count(*) from e)::int as n`,
+    );
     const capasRegistro = await apagados(
       sql`with d as (delete from capas c where c.criado < ${agora - DIA} and not exists (select 1 from titulos t where t.capa = c.url) returning 1) select count(*)::int as n from d`,
     );

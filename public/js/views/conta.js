@@ -59,7 +59,8 @@ export function viewFormConta(acao, email = '') {
        <label>Repita a nova senha<input type="password" name="nova2" autocomplete="new-password" required></label>
        <p class="aviso">Os outros aparelhos serão desconectados.</p>`
       : acao === 'email'
-        ? html`<label>Novo e-mail<input type="text" name="email" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="email" value="${email}" required></label>${senhaAtual}`
+        ? html`<label>Novo e-mail<input type="text" name="email" inputmode="email" autocapitalize="off" spellcheck="false" autocomplete="email" value="${email}" required></label>${senhaAtual}
+       <p class="aviso">Enviamos um link para o endereço novo; a troca só vale depois que você abri-lo (quando o envio de e-mails não está ativo, a troca é imediata).</p>`
         : html`<p class="aviso">Isto apaga a sua conta, todas as séries, filmes, tops e capas. <b>Não dá para desfazer.</b> Baixe um backup antes, se quiser guardar seus dados.</p>${senhaAtual}`;
   const titulo = { senha: 'Trocar senha', email: 'Trocar e-mail', excluir: 'Excluir conta' }[acao];
   return html`<h2>${titulo}</h2><form id="fc" data-acao="${acao}" novalidate>${campos}${MOSTRAR}
