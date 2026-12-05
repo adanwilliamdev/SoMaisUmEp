@@ -273,29 +273,34 @@ test('conta: com e-mail configurado, trocar e-mail só envia o link ao endereço
   const enviados = [],
     fetchAntes = globalThis.fetch;
   globalThis.fetch = async (url, o) => (enviados.push({ url, corpo: JSON.parse(o.body) }), { ok: true });
+  const pedir = email => chamar('_h/conta', { logado: true, body: { acao: 'email', senha: 'senha-certa-1', email } });
   try {
     banco.resposta = base(t => (/select senha_hash from usuarios/.test(t) ? [{ senha_hash }] : []));
-    const r = await chamar('_h/conta', { logado: true, body: { acao: 'email', senha: 'senha-certa-1', email: ' NOVO@Exemplo.com' } });
+    const r = await pedir(' NOVO@Exemplo.com');
     assert.deepEqual(r.body, { ok: true, pendente: true, email: 'novo@exemplo.com' });
     assert.ok(!banco.consultas.some(c => /update usuarios set email/.test(c.texto)), 'o e-mail não muda antes da confirmação');
     const ins = banco.consultas.find(c => /insert into troca_email/.test(c.texto));
     assert.ok(ins, 'guarda a troca pendente');
     assert.ok(ins.vals.includes('novo@exemplo.com'));
-    assert.ok(!ins.vals.some(v => /^[a-f0-9]{64}$/.test(String(v)) && enviados[0] && enviados[0].corpo.text.includes(v)), 'o banco guarda só o hash do token');
     assert.equal(enviados.length, 1);
     assert.deepEqual(enviados[0].corpo.to, ['novo@exemplo.com'], 'o link vai para o endereço NOVO');
-    assert.match(enviados[0].corpo.text, /#confirmar-email=[a-f0-9]{64}/);
+    const token = /#confirmar-email=([a-f0-9]{64})/.exec(enviados[0].corpo.text)[1];
+    assert.ok(!ins.vals.includes(token), 'o banco guarda só o hash do token, nunca o token');
 
     // e-mail já usado por outra conta: 409, e nada é enviado
     enviados.length = 0;
-    banco.resposta = base(t => (/select senha_hash from usuarios/.test(t) ? [{ senha_hash }] : /select id from usuarios where email/.test(t) ? [{ id: 'outra' }] : []));
-    assert.equal((await chamar('_h/conta', { logado: true, body: { acao: 'email', senha: 'senha-certa-1', email: 'outro@exemplo.com' } })).code, 409);
+    banco.resposta = base(t => {
+      if (/select senha_hash from usuarios/.test(t)) return [{ senha_hash }];
+      if (/select id from usuarios where email/.test(t)) return [{ id: 'outra' }];
+      return [];
+    });
+    assert.equal((await pedir('outro@exemplo.com')).code, 409);
     assert.equal(enviados.length, 0);
 
     // falha no envio: apaga o pedido e avisa (502)
     globalThis.fetch = async () => ({ ok: false, status: 500 });
     banco.resposta = base(t => (/select senha_hash from usuarios/.test(t) ? [{ senha_hash }] : []));
-    assert.equal((await chamar('_h/conta', { logado: true, body: { acao: 'email', senha: 'senha-certa-1', email: 'x@exemplo.com' } })).code, 502);
+    assert.equal((await pedir('x@exemplo.com')).code, 502);
     assert.ok(banco.consultas.some(c => /delete from troca_email where token_hash/.test(c.texto)));
   } finally {
     globalThis.fetch = fetchAntes;
@@ -316,7 +321,7 @@ test('confirmaremail: token inválido conta como falha; token bom troca o e-mail
   assert.match(c.texto, /expira >/, 'link vencido não vale');
   assert.ok(banco.consultas.some(x => /delete from reset_senha where user_id/.test(x.texto)), 'links de senha do e-mail antigo deixam de valer');
 
-  banco.resposta = base(t => (/delete from troca_email where token_hash/.test(t) ? [] : []));
+  banco.resposta = base();
   assert.equal((await chamar('_h/confirmaremail', { body: { token } })).code, 400, 'token já usado ou vencido');
 
   banco.resposta = base(t => {

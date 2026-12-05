@@ -7,3 +7,5 @@ public/index.html
 neon/
 *.md
 *.png
+public/offline.html
+public/privacidade.html

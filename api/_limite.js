@@ -12,7 +12,9 @@ const hash = v => crypto.createHash('sha256').update(String(v)).digest('hex').sl
 // e o limite por IP perde o sentido: defina IP_CABECALHO com o cabeçalho que SÓ o seu proxy preenche (ex.: cf-connecting-ip).
 const ipDe = req => {
   const h = req.headers || {};
-  const proprio = String(process.env.IP_CABECALHO || '').trim().toLowerCase();
+  const proprio = String(process.env.IP_CABECALHO || '')
+    .trim()
+    .toLowerCase();
   const valor =
     (proprio && h[proprio]) ||
     String(h['x-forwarded-for'] || '').split(',')[0] ||
