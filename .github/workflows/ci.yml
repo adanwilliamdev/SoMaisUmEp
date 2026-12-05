@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '0 11 * * 1' # segunda-feira, 11:00 UTC (a auditoria acompanha avisos novos)
 
 permissions:
   contents: read
@@ -24,8 +26,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Auditoria das dependências de produção (vulnerabilidades altas ou críticas)
-        run: npm audit --omit=dev --audit-level=high
       - name: Lint (ESLint)
         run: npm run lint
       - name: Formatação (Prettier)
@@ -36,6 +36,21 @@ jobs:
         run: npm run test:cobertura
       - name: Build (gera dist/ com a versão do service worker)
         run: npm run build
+
+  # Auditoria à parte: o resultado depende da base de vulnerabilidades (que muda sozinha), não só do código.
+  # Num job separado ela não esconde os erros de lint/testes, nem é escondida por eles. Também roda toda segunda-feira,
+  # para um aviso novo aparecer mesmo sem commits. Para resolver: `npm audit fix` e commitar o package-lock.json.
+  auditoria:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Auditoria das dependências de produção (vulnerabilidades altas ou críticas)
+        run: npm audit --omit=dev --audit-level=high
 
   # Navegador de verdade (Chromium): entrar, criar série, marcar episódio, conflito entre aparelhos, XSS e CSP.
   e2e:
