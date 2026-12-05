@@ -16,11 +16,7 @@ const ipDe = req => {
     .trim()
     .toLowerCase();
   const valor =
-    (proprio && h[proprio]) ||
-    String(h['x-forwarded-for'] || '').split(',')[0] ||
-    h['x-real-ip'] ||
-    (req.socket && req.socket.remoteAddress) ||
-    'desconhecido';
+    (proprio && h[proprio]) || String(h['x-forwarded-for'] || '').split(',')[0] || h['x-real-ip'] || (req.socket && req.socket.remoteAddress) || 'desconhecido';
   return String(valor).trim();
 };
 // Limites do login. O principal é por PAR e-mail+IP (5 erros): quem erra a senha de outra pessoa só bloqueia a si mesmo, não o dono da conta.

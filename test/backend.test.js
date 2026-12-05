@@ -311,7 +311,10 @@ test('confirmaremail: token inválido conta como falha; token bom troca o e-mail
   limpar();
   banco.resposta = base();
   assert.equal((await chamar('_h/confirmaremail', { body: { token: 'curto' } })).code, 400);
-  assert.ok(banco.consultas.some(c => /insert into tentativas/.test(c.texto)), 'token inválido gasta o limite de tentativas');
+  assert.ok(
+    banco.consultas.some(c => /insert into tentativas/.test(c.texto)),
+    'token inválido gasta o limite de tentativas',
+  );
 
   const token = 'a'.repeat(64);
   banco.resposta = base(t => (/delete from troca_email where token_hash/.test(t) ? [{ id: 'u1', email: 'novo@exemplo.com' }] : []));
@@ -319,7 +322,10 @@ test('confirmaremail: token inválido conta como falha; token bom troca o e-mail
   assert.deepEqual(ok.body, { ok: true, email: 'novo@exemplo.com' });
   const c = banco.consultas.find(x => /delete from troca_email where token_hash/.test(x.texto));
   assert.match(c.texto, /expira >/, 'link vencido não vale');
-  assert.ok(banco.consultas.some(x => /delete from reset_senha where user_id/.test(x.texto)), 'links de senha do e-mail antigo deixam de valer');
+  assert.ok(
+    banco.consultas.some(x => /delete from reset_senha where user_id/.test(x.texto)),
+    'links de senha do e-mail antigo deixam de valer',
+  );
 
   banco.resposta = base();
   assert.equal((await chamar('_h/confirmaremail', { body: { token } })).code, 400, 'token já usado ou vencido');
