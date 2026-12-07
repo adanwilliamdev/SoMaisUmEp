@@ -323,7 +323,7 @@ A pasta `public/` permanece intacta durante o processo.
 Clone o repositório:
 
 ```bash
-git clone https://github.com/<seu-usuario>/SoMaisUmEp.git
+git clone https://github.com/adanwilliamdev/SoMaisUmEp.git
 ```
 
 Entre na pasta:
