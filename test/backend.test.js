@@ -384,7 +384,16 @@ test('cron: exige o CRON_SECRET e devolve o que limpou', async () => {
   assert.equal((await chamar('cron', { metodo: 'GET', headers: { authorization: 'Bearer errado' } })).code, 401);
   const r = await chamar('cron', { metodo: 'GET', headers: { authorization: 'Bearer segredo-do-cron' } });
   assert.equal(r.code, 200);
-  assert.deepEqual(r.body, { ok: true, tentativas: 3, links: 3, capasBlob: 0, capasRegistro: 3, proximos: { ativo: false }, push: { ativo: false } });
+  assert.deepEqual(r.body, {
+    ok: true,
+    tentativas: 3,
+    links: 3,
+    capasBlob: 0,
+    capasRegistro: 3,
+    exclusoes: 3,
+    proximos: { ativo: false },
+    push: { ativo: false },
+  });
   delete process.env.CRON_SECRET;
   assert.equal((await chamar('cron', { metodo: 'GET', headers: { authorization: 'Bearer x' } })).code, 500);
 });
@@ -598,6 +607,53 @@ test('sessão: rotas com cache público (TMDb) nunca emitem Set-Cookie', async (
     global.fetch = antes;
     delete process.env.TMDB_READ_TOKEN;
   }
+});
+
+// ?desde= com o registro de exclusões (migração 009): o servidor manda `apagados`; só cai na lista de ids se o registro já foi limpo (poda_ate).
+const dadosIncremental = (poda, desde) => {
+  limpar();
+  banco.resposta = base(t => {
+    if (/count\(\*\)::int as n/.test(t)) return [{ n: 2, m: '300', p: 0, pm: '0' }];
+    if (/select poda_ate from usuarios/.test(t)) return [{ poda_ate: String(poda) }];
+    if (/select tipo, id from apagados/.test(t))
+      return [
+        { tipo: 'T', id: 'x1' },
+        { tipo: 'P', id: 'p9' },
+        { tipo: 'T', id: 'x2' },
+      ];
+    if (/max\(versao\)/.test(t)) return [{ m: '450' }];
+    if (/select id from titulos/.test(t)) return [{ id: 'a' }];
+    if (/select id from tops/.test(t)) return [{ id: 'p1' }];
+    return [];
+  });
+  return chamar('dados', { metodo: 'GET', logado: true, query: { desde: String(desde) } });
+};
+test("/api/dados?desde: manda os avisos de exclusão (sem a lista de ids) e a marca d'água, que conta também as exclusões", async () => {
+  const r = await dadosIncremental(100, 250);
+  assert.equal(r.code, 200);
+  assert.equal(r.body.parcial, true);
+  assert.deepEqual(r.body.apagados, { series: ['x1', 'x2'], tops: ['p9'] });
+  assert.equal(r.body.ids, undefined);
+  assert.equal(r.body.marca, 450, 'a maior versão: a da exclusão (450) vale mais que a das linhas (300)');
+  assert.ok(banco.consultas.some(c => /from apagados where user_id = \? and versao >= \?/.test(c.texto) && c.vals.includes(250)));
+});
+test('/api/dados?desde: pedido anterior à última limpeza das exclusões (poda_ate) recebe a lista completa de ids', async () => {
+  for (const poda of [250, 9999]) {
+    const r = await dadosIncremental(poda, 250); // desde <= poda_ate: o servidor não garante ter todos os avisos
+    assert.deepEqual(r.body.ids, { series: ['a'], tops: ['p1'] });
+    assert.equal(r.body.apagados, undefined);
+  }
+});
+test("/api/dados completo também traz a marca d'água (ponto de partida do ?desde= seguinte)", async () => {
+  limpar();
+  banco.resposta = base(t => {
+    if (/count\(\*\)::int as n/.test(t)) return [{ n: 0, m: '120', p: 0, pm: '0' }];
+    if (/max\(versao\)/.test(t)) return [{ m: '90' }];
+    return [];
+  });
+  const r = await chamar('dados', { metodo: 'GET', logado: true });
+  assert.equal(r.body.marca, 120);
+  assert.equal(r.body.parcial, undefined);
 });
 
 test('/api/dados?desde: devolve só o que mudou, todos os ids que existem e marca parcial', async () => {
