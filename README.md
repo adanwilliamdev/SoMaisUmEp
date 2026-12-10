@@ -210,7 +210,7 @@ A importação utiliza a API do TMDb para localizar os títulos. Duplicados são
 - Instalação na tela inicial do celular.
 - Interface responsiva para computadores, tablets e celulares.
 - Tema escuro (preto azulado, coral como acento) e claro, no visual "Cinema escuro".
-- Funcionamento offline com os últimos dados sincronizados.
+- Funcionamento offline com os últimos dados sincronizados (cópia local no IndexedDB, com aviso se não couber).
 - Atualização automática dos recursos em cache.
 - Barra superior com abas no desktop e dock flutuante no celular.
 - Animações respeitando a preferência de redução de movimento.
@@ -287,6 +287,8 @@ As alterações estruturais são controladas por migrações SQL numeradas, perm
 
 O arquivo `neon/schema.sql` reúne todas as migrações para facilitar a configuração inicial.
 
+> **Atualizando um site que já está no ar?** A migração `009_versao_monotonica_e_exclusoes.sql` cria a sequence `versao_seq`, a tabela `apagados` e a coluna `usuarios.poda_ate`, e o código novo depende delas. Rode `npm run migrar` (ou o `neon/schema.sql` no SQL Editor do Neon) **antes** do deploy. As versões já gravadas continuam valendo: a sequence começa acima de qualquer versão existente.
+
 ### Sincronização e consistência
 
 A aplicação implementa mecanismos para sincronização entre dispositivos.
@@ -297,6 +299,14 @@ A aplicação implementa mecanismos para sincronização entre dispositivos.
 - Controle de versão para exclusões.
 - Salvamento com novas tentativas automáticas.
 - ETag para evitar consultas desnecessárias à biblioteca.
+
+Como a versão e a sincronização incremental funcionam (migração 009):
+
+- **Versão por contador, não por relógio.** O campo `atualizado` vem da sequence `versao_seq` (`nextval`), que só sobe. Cada pedido de gravação de uma conta começa travando a conta (`pg_advisory_xact_lock` por usuário, até o commit), então a ordem de commit é a ordem das versões. O cron das datas de lançamento usa a mesma sequence e o mesmo lock.
+- **Marca d'água.** Toda resposta de `/api/dados` traz `marca`: a maior versão da conta (linhas e exclusões) no momento da leitura. O navegador a usa como `?desde=` seguinte. Como nenhuma gravação nova pode ter versão menor, não perde nada e não precisa de folga de tempo. (Antes, o cursor era a maior versão das linhas locais, que inclui as das próprias gravações, e podia passar por cima de edições feitas antes em outro aparelho.)
+- **Exclusões registradas.** Apagar um título ou top grava uma linha em `apagados` (na mesma transação). Com `?desde=`, o servidor devolve `apagados` (só o que sumiu desde a marca) em vez da lista de todos os ids. O cron remove registros com mais de 90 dias e guarda em `usuarios.poda_ate` até que versão limpou; um `?desde=` menor ou igual a isso recebe a lista completa de ids (`ids`), como antes.
+- **Cotas dentro da transação.** Os limites de 5000 títulos e 200 tops por conta são conferidos na própria transação, depois do lock: dois pedidos simultâneos não passam do limite juntos. Só itens novos contam; atualizar os existentes continua funcionando com a conta cheia.
+- **Cópia offline no IndexedDB** (`public/js/armazem.js`), com o `localStorage` como plano B. A cópia antiga do `localStorage` é migrada sozinha. Se a cópia não puder ser gravada em lugar nenhum, a faixa do topo avisa até voltar a caber.
 
 ### Cache e funcionamento offline
 
@@ -395,7 +405,7 @@ neon/migracoes/
 Exemplo:
 
 ```text
-neon/migracoes/009_descricao.sql
+neon/migracoes/010_descricao.sql
 ```
 
 Depois, regenere o schema consolidado utilizando:
@@ -535,9 +545,9 @@ O projeto usa o test runner nativo do Node.js, em quatro camadas:
 | Camada | Comando | O que prova |
 |---|---|---|
 | Unitários e API simulada | `npm test` | Regras de negócio, validações, segurança (XSS, CSRF, senhas), cliente de sincronização e views, com banco e servidor falsos |
-| Cobertura | `npm run test:cobertura` | Os mesmos testes, falhando se a cobertura cair abaixo do mínimo (hoje 50% de linhas, 65% de branches, 60% de funções; suba o piso quando melhorar) |
+| Cobertura | `npm run test:cobertura` | Os mesmos testes, falhando se a cobertura cair abaixo do mínimo (hoje 85% de linhas, 78% de branches, 85% de funções; suba o piso quando melhorar). `public/js/loja.js` fica fora do cálculo: cada teste abre uma cópia nova do módulo para isolar o estado, e o relatório conta cada cópia como um arquivo, o que faz a porcentagem cair a cada teste adicionado. Ele é coberto pelos testes de comportamento de `test/loja.test.js` |
 | Ponta a ponta | `npm run e2e` | Chromium de verdade: entrar, criar série, marcar episódio, recarregar, conflito entre aparelhos, texto malicioso, CSP sem violações e nenhum pedido a terceiros |
-| Integração com banco | `npm run test:integracao` | Os handlers de `api/` contra um PostgreSQL real: `on conflict`, `unnest`, jsonb, migrações, cascata e limite de tentativas |
+| Integração com banco | `npm run test:integracao` | Os handlers de `api/` contra um PostgreSQL real: `on conflict`, `unnest`, jsonb, migrações, cascata, limite de tentativas, cotas sob concorrência, versão por sequence, exclusões registradas e a limpeza do cron |
 
 Antes do primeiro `npm run e2e`, instale o navegador uma vez: `npx playwright install chromium`.
 
