@@ -19,7 +19,7 @@
     "vapid": "node scripts/vapid.js"
   },
   "dependencies": {
-    "@neondatabase/serverless": "^1.0.0",
+    "@neondatabase/serverless": "^1.2.2",
     "@vercel/blob": "^2.9.0"
   },
   "engines": {
