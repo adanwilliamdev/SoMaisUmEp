@@ -107,11 +107,11 @@ async function enviarAuth(f) {
 }
 
 // Apaga tudo o que é da sessão atual (dados, cópia local e caches de tela).
-function esquecerSessao() {
-  limparSnap();
+async function esquecerSessao() {
   zerar();
   limparOnde();
   limparDescobrir();
+  await limparSnap(); // espera a cópia local sumir de verdade (IndexedDB) antes de seguir
 }
 
 async function sair(todos = false) {
@@ -125,7 +125,7 @@ async function sair(todos = false) {
       return;
     }
   }
-  esquecerSessao();
+  await esquecerSessao();
   telaAuth('entrar');
 }
 
@@ -171,7 +171,7 @@ async function enviarConta(f) {
     const r = await api('/api/conta', { method: 'POST', body });
     if (acao === 'excluir') {
       dlg.close();
-      esquecerSessao();
+      await esquecerSessao();
       telaAuth('criar');
       aviso('Conta excluída.');
     } else if (acao === 'email') {
