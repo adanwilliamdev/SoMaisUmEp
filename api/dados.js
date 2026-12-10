@@ -7,7 +7,9 @@ const n = v => (v == null ? null : Number(v));
 // O navegador revalida a cada chamada (If-None-Match); se nada mudou, a resposta é 304 e a biblioteca
 // nem chega a ser lida do banco: só duas consultas de contagem/última alteração.
 // Sincronização incremental: com ?desde=<versão>, só voltam os títulos/tops alterados desde então (campo `atualizado`),
-// mais a lista de todos os ids que existem (o navegador remove o que sumiu). Sem ?desde, vem a biblioteca inteira.
+// mais o que foi apagado desde então (tabela `apagados`; o navegador remove esses ids). Sem ?desde, vem a biblioteca inteira.
+// Os registros de exclusão são limpos com o tempo (cron). Se o ?desde for de antes da última limpeza (poda_ate), o servidor não tem como
+// garantir que listou tudo: responde com a lista completa de ids (campo `ids`), como fazia antes, e o navegador remove o que sumiu.
 const desdeDe = req => {
   const n = Number(req.query && req.query.desde);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
@@ -28,24 +30,43 @@ const dados = rota('GET', async (req, res, u) => {
   res.setHeader('ETag', tag);
   if (confere(req, tag)) return res.status(304).end();
 
-  const [t, p] = await Promise.all(
+  const [t, p, [tm]] = await Promise.all(
     desde
       ? [
           sql`select * from titulos where user_id = ${u.id} and atualizado >= ${desde} order by criado desc`,
           sql`select * from tops where user_id = ${u.id} and atualizado >= ${desde} order by criado desc`,
+          sql`select coalesce(max(versao), 0) as m from apagados where user_id = ${u.id}`,
         ]
-      : [sql`select * from titulos where user_id = ${u.id} order by criado desc`, sql`select * from tops where user_id = ${u.id} order by criado desc`],
+      : [
+          sql`select * from titulos where user_id = ${u.id} order by criado desc`,
+          sql`select * from tops where user_id = ${u.id} order by criado desc`,
+          sql`select coalesce(max(versao), 0) as m from apagados where user_id = ${u.id}`,
+        ],
   );
-  let ids = null;
+  // Marca d'água: a maior versão desta conta (linhas e exclusões) no momento da leitura. Como as gravações da conta são serializadas
+  // (lock em /api/sync) e a versão sobe a cada uma, qualquer gravação posterior terá versão MAIOR: o navegador usa a marca como ?desde=
+  // seguinte sem perder nada (e sem a "folga de 5 s" que o relógio exigia). Lida antes dos dados: se algo entrar no meio, só vem repetido.
+  const marca = Math.max(Number(a.m) || 0, Number(b.m) || 0, Number(tm && tm.m) || 0);
+  let ids = null,
+    apagados = null;
   if (desde) {
-    const [a, b] = await Promise.all([sql`select id from titulos where user_id = ${u.id}`, sql`select id from tops where user_id = ${u.id}`]);
-    ids = { series: a.map(r => r.id), tops: b.map(r => r.id) };
+    const [[usr], tombos] = await Promise.all([
+      sql`select poda_ate from usuarios where id = ${u.id}`,
+      sql`select tipo, id from apagados where user_id = ${u.id} and versao >= ${desde}`,
+    ]);
+    if (usr && desde > Number(usr.poda_ate)) {
+      apagados = { series: tombos.filter(r => r.tipo === 'T').map(r => r.id), tops: tombos.filter(r => r.tipo === 'P').map(r => r.id) };
+    } else {
+      const [a, b] = await Promise.all([sql`select id from titulos where user_id = ${u.id}`, sql`select id from tops where user_id = ${u.id}`]);
+      ids = { series: a.map(r => r.id), tops: b.map(r => r.id) };
+    }
   }
   const links = desde ? await sql`select id, publico from tops where user_id = ${u.id} and publico is not null` : p.filter(r => r.publico);
   res.json({
     usuario: { id: u.id, nome: u.nome, email: u.email },
     blob, // se true, as capas enviadas vão para o Vercel Blob
-    ...(desde ? { parcial: true, ids } : {}),
+    marca,
+    ...(desde ? { parcial: true, ...(ids ? { ids } : { apagados }) } : {}),
     series: t.map(r => ({
       id: r.id,
       tipo: r.tipo,
