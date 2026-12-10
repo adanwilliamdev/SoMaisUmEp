@@ -125,20 +125,40 @@ test('endpoint de escrita aceita o mesmo Origin', async () => {
 
 /* ---------- cotas ---------- */
 const titulo = id => ({ id, nome: 'X', tipo: 'tv', eps: [3], vis: [0] });
+// A cota é conferida DENTRO da transação (depois do lock da conta). Aqui o banco falso imita o que o Postgres faz quando a guarda estoura:
+// a conversão de "LIMITE_..." para int falha e a transação inteira é desfeita. A conta em si (contagem, "ja") é provada na integração.
+const estoura = marca => t => {
+  if (t.includes(marca + '_')) throw new Error(`invalid input syntax for type integer: "${marca}_5000"`);
+  return /insert into/.test(t) ? [{ id: 'x', atualizado: 1 }] : [];
+};
 test('sync: recusa título novo acima da cota (413), mas aceita atualizar os já existentes', async () => {
-  banco.resposta = sessao(t => (/from titulos where user_id = \? *$/.test(t) && /count\(\*\)::int as n/.test(t) ? [{ n: 5000, ja: 0 }] : []));
+  banco.resposta = sessao(estoura('LIMITE_TITULOS'));
   const cheio = await chamar('_h/sync', { body: { titulos: [titulo('novo')] } });
   assert.equal(cheio.code, 413);
   assert.match(cheio.body.erro, /5000/);
 
-  banco.resposta = sessao(t => (/count\(\*\)::int as n/.test(t) ? [{ n: 5000, ja: 1 }] : [{ id: 'velho', atualizado: 1 }]));
+  banco.resposta = sessao(t => (/insert into titulos/.test(t) ? [{ id: 'velho', atualizado: 1 }] : []));
   const ok = await chamar('_h/sync', { body: { titulos: [titulo('velho')] } });
   assert.equal(ok.code, 200);
+  // nada de checagem de cota fora da transação: a guarda e a trava da conta são instruções da própria transação
+  const sqls = banco.consultas.map(c => c.texto);
+  assert.match(sqls[sqls.findIndex(x => /pg_advisory_xact_lock/.test(x))], /hashtextextended/);
+  assert.ok(sqls.findIndex(x => /pg_advisory_xact_lock/.test(x)) < sqls.findIndex(x => /insert into titulos/.test(x)), 'a conta é travada antes de gravar');
 });
 test('sync: recusa Top novo acima da cota', async () => {
-  banco.resposta = sessao(t => (/from tops where user_id/.test(t) && /count\(\*\)::int as n/.test(t) ? [{ n: 200, ja: 0 }] : []));
+  banco.resposta = sessao(estoura('LIMITE_TOPS'));
   const r = await chamar('_h/sync', { body: { tops: [{ id: 'p1', nome: 'T', itens: [] }] } });
   assert.equal(r.code, 413);
+  assert.match(r.body.erro, /200/);
+});
+test('sync: erro de banco que não é de cota continua sendo erro (não vira 413)', async () => {
+  banco.resposta = sessao(t => {
+    if (/insert into titulos/.test(t)) throw new Error('connection terminated');
+    return [];
+  });
+  const r = await chamar('_h/sync', { body: { titulos: [titulo('a')] } });
+  assert.notEqual(r.code, 413);
+  assert.ok(r.code >= 500);
 });
 
 /* ---------- health check ---------- */
