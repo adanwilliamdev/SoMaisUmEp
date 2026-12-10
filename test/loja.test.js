@@ -5,7 +5,8 @@ globalThis.localStorage = (() => {
   return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: k => m.delete(k), clear: () => m.clear() };
 })();
 const barraStatus = { textContent: '', style: {} };
-globalThis.document = { querySelector: sel => (sel === '#status' ? barraStatus : null), querySelectorAll: () => [] };
+const barraFaixa = { textContent: '', hidden: true };
+globalThis.document = { querySelector: sel => (sel === '#status' ? barraStatus : sel === '#faixa' ? barraFaixa : null), querySelectorAll: () => [] };
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
 
 const test = require('node:test');
@@ -17,13 +18,28 @@ let relogioAtivo = null;
 
 /* ---------- servidor falso ---------- */
 function criarServidor() {
-  const srv = { t: new Map(), p: new Map(), relogio: 100, chamadas: 0, posts: [], desdes: [], falhas: 0, status: 0, usuario: USUARIO };
+  const srv = {
+    t: new Map(),
+    p: new Map(),
+    tombosT: new Map(),
+    tombosP: new Map(),
+    poda: false,
+    relogio: 100,
+    chamadas: 0,
+    posts: [],
+    desdes: [],
+    falhas: 0,
+    status: 0,
+    usuario: USUARIO,
+  };
   const resp = (status, j) => ({ status, ok: status < 400, json: async () => j });
   srv.semear = (...series) => series.forEach(s => srv.t.set(s.id, { ...s, atualizado: ++srv.relogio }));
   srv.semearTop = (...tops) => tops.forEach(p => srv.p.set(p.id, { ...p, atualizado: ++srv.relogio }));
   srv.editar = (id, mudanca) => srv.t.set(id, { ...srv.t.get(id), ...mudanca, atualizado: ++srv.relogio });
   srv.editarTop = (id, mudanca) => srv.p.set(id, { ...srv.p.get(id), ...mudanca, atualizado: ++srv.relogio });
-  srv.apagar = id => srv.t.delete(id);
+  // apagar em OUTRO aparelho: o servidor registra a exclusão (id -> versão), como a tabela `apagados`
+  srv.apagar = id => (srv.t.delete(id), srv.tombosT.set(id, ++srv.relogio));
+  srv.apagarTop = id => (srv.p.delete(id), srv.tombosP.set(id, ++srv.relogio));
   srv.versao = id => srv.t.get(id).atualizado;
   const lista = m => [...m.values()].sort((a, b) => b.criado - a.criado);
 
@@ -39,17 +55,23 @@ function criarServidor() {
       const desde = Number(new URL(url, 'http://x').searchParams.get('desde')) || 0;
       srv.desdes.push(desde);
       const novos = m => lista(m).filter(x => x.atualizado >= desde);
+      const desde0 = srv.relogio; // marca d'água: a maior versão no momento da leitura
+      const tombos = m => [...m].filter(([, v]) => v >= desde).map(([id]) => id);
       if (desde)
         return resp(200, {
           usuario: srv.usuario,
           blob: false,
+          marca: desde0,
           parcial: true,
           series: novos(srv.t),
           tops: novos(srv.p),
-          ids: { series: [...srv.t.keys()], tops: [...srv.p.keys()] },
+          // `poda`: o registro de exclusões já foi limpo => o servidor manda a lista de todos os ids (como o real faz)
+          ...(srv.poda
+            ? { ids: { series: [...srv.t.keys()], tops: [...srv.p.keys()] } }
+            : { apagados: { series: tombos(srv.tombosT), tops: tombos(srv.tombosP) } }),
           links: {},
         });
-      return resp(200, { usuario: srv.usuario, blob: false, series: lista(srv.t), tops: lista(srv.p), links: {} });
+      return resp(200, { usuario: srv.usuario, blob: false, marca: desde0, series: lista(srv.t), tops: lista(srv.p), links: {} });
     }
     if (caminho === '/api/sync') {
       const corpo = JSON.parse(opt.body);
@@ -71,8 +93,10 @@ function criarServidor() {
         for (const d of (corpo.del || {})[tipo] || []) {
           const atual = mapa.get(d.id);
           if (!atual) continue;
-          if (atual.atualizado === d.base) mapa.delete(d.id);
-          else conflitos.push(d.id);
+          if (atual.atualizado === d.base) {
+            mapa.delete(d.id);
+            (tipo === 'titulos' ? srv.tombosT : srv.tombosP).set(d.id, ++srv.relogio);
+          } else conflitos.push(d.id);
         }
       }
       return resp(200, { ok: true, versoes, conflitos });
@@ -463,4 +487,82 @@ ambiente('recarregarSuave: traz o que mudou em outro aparelho e não mexe enquan
   await M.recarregarSuave();
   assert.equal(srv.chamadas, antes);
   assert.deepEqual(M.achar('a').vis, [3]);
+});
+
+/* ---------- cursor (marca d'água), exclusões registradas e aviso da cópia local ---------- */
+ambiente('recarregarSuave: edição de outro aparelho feita ANTES de uma gravação deste aparelho também chega (o cursor é a marca do servidor)', async srv => {
+  srv.relogio = Date.now();
+  srv.semear(serie('a', [0]), serie('b', [0]));
+  const M = await sessao();
+  await M.carregar();
+  srv.editar('b', { vis: [2] }); // outro aparelho edita b...
+  srv.relogio += 60000; // ...e passa um minuto
+  M.achar('a').vis = [1]; // este aparelho grava a: a versão que o servidor devolve fica bem acima da de b
+  M.save();
+  await avancar(300);
+  assert.equal(M.pendente(), false);
+  await M.recarregarSuave();
+  assert.deepEqual(M.achar('b').vis, [2], 'a edição de b não pode ficar para trás só porque a gravação de a veio depois');
+  assert.ok(srv.desdes[1] < srv.versao('a'), 'o ?desde= é a marca da última resposta, não a maior versão das linhas daqui');
+});
+ambiente('recarregarSuave: exclusões de tops também chegam pelo registro de exclusões', async srv => {
+  srv.semearTop(top('t1'), top('t2'));
+  const M = await sessao();
+  await M.carregar();
+  srv.apagarTop('t1');
+  await M.recarregarSuave();
+  assert.deepEqual(
+    M.L.tops.map(t => t.id),
+    ['t2'],
+  );
+});
+ambiente('recarregarSuave: se o registro de exclusões já foi limpo (poda), vale a lista de ids e a exclusão ainda é aplicada', async srv => {
+  srv.poda = true;
+  srv.semear(serie('a', [0]), serie('b', [0]));
+  const M = await sessao();
+  await M.carregar();
+  srv.apagar('b');
+  await M.recarregarSuave();
+  assert.deepEqual(
+    M.L.series.map(s => s.id),
+    ['a'],
+  );
+});
+ambiente('cópia local: guarda o cursor; ao abrir offline e voltar a rede, a recarga continua incremental desse ponto', async srv => {
+  srv.semear(serie('a', [0]), serie('b', [0]));
+  const A = await sessao();
+  await A.carregar(); // grava a cópia (com a marca da carga completa)
+  const marca = JSON.parse(localStorage.getItem('smue:snap')).cursor;
+  assert.ok(marca > 0);
+  A.zerar();
+  srv.falhas = Infinity;
+  const B = await sessao();
+  assert.deepEqual(await B.carregar(), { offline: true });
+  srv.falhas = 0;
+  srv.editar('b', { vis: [3] });
+  await B.recarregarSuave();
+  assert.equal(srv.desdes[srv.desdes.length - 1], marca);
+  assert.deepEqual(B.achar('b').vis, [3]);
+});
+ambiente('cópia local: se não couber em lugar nenhum, a faixa avisa; quando voltar a caber, o aviso some', async srv => {
+  srv.semear(serie('a', [0]));
+  const guardado = localStorage.setItem;
+  try {
+    localStorage.setItem = () => {
+      throw new Error('QuotaExceededError');
+    };
+    const M = await sessao();
+    await M.carregar();
+    await avancar(0);
+    assert.match(barraFaixa.textContent, /Sem espaço para guardar a cópia offline/);
+    assert.equal(barraFaixa.hidden, false);
+    localStorage.setItem = guardado;
+    M.achar('a').vis = [1];
+    M.save();
+    await avancar(300);
+    assert.equal(barraFaixa.textContent, '');
+    assert.equal(barraFaixa.hidden, true);
+  } finally {
+    localStorage.setItem = guardado;
+  }
 });
