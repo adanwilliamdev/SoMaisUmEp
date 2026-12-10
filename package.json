@@ -5,7 +5,7 @@
   "license": "MIT",
   "scripts": {
     "test": "node --test",
-    "test:cobertura": "node --test --experimental-test-coverage --test-coverage-exclude=test/** --test-coverage-exclude=integracao/** --test-coverage-lines=55 --test-coverage-branches=70 --test-coverage-functions=67",
+    "test:cobertura": "node --test --experimental-test-coverage --test-coverage-exclude=test/** --test-coverage-exclude=integracao/** --test-coverage-exclude=public/js/loja.js --test-coverage-lines=85 --test-coverage-branches=78 --test-coverage-functions=85",
     "test:integracao": "node --test --test-concurrency=1 \"integracao/*.integracao.js\"",
     "e2e": "node --test --test-concurrency=1 \"e2e/*.e2e.js\"",
     "lint": "eslint .",
@@ -27,6 +27,7 @@
   },
   "devDependencies": {
     "eslint": "10.1.0",
+    "fake-indexeddb": "^6.2.9",
     "pg": "8.16.3",
     "playwright": "1.63.0",
     "prettier": "3.8.1",
