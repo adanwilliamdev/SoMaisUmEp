@@ -28,6 +28,7 @@ const navegador = [
   'history',
   'navigator',
   'localStorage',
+  'indexedDB',
   'sessionStorage',
   'Image',
   'FileReader',
