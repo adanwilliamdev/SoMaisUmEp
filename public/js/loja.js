@@ -1,11 +1,12 @@
 // Estado dos dados + sincronização com o servidor:
 //  - envia só o que mudou, em fila, com nova tentativa automática (espera crescente) quando a rede falha;
-//  - guarda uma cópia no aparelho (abre sem internet e não perde alterações não enviadas);
+//  - guarda uma cópia no aparelho (IndexedDB, veja armazem.js; abre sem internet e não perde alterações não enviadas) e avisa se nem isso couber;
 //  - detecta edição simultânea em outro aparelho (campo `atualizado`) e combina as versões;
 //  - recarrega os dados quando a aba volta ao foco.
 import { api } from './api.js';
 import { mesclarTitulo } from './regras.js';
-import { status, aviso, faixa, guardar, lerJSON, apagar } from './util.js';
+import { status, aviso, faixa } from './util.js';
+import { lerSnap, guardarSnap, apagarSnap } from './armazem.js';
 
 export const L = { series: [], tops: [], usuario: null, blob: false, links: {} }; // links: id do top -> código do link público
 export const achar = id => L.series.find(s => s.id === id);
@@ -14,7 +15,8 @@ const hooks = { render() {}, login() {} };
 export const ligar = h => Object.assign(hooks, h);
 
 let remoto = {}; // chave ("T<id>" / "P<id>") -> JSON como está no servidor
-let ver = {}; // id -> versão (`atualizado`) conhecida
+let ver = {}; // id -> versão (`atualizado`) conhecida (serve de base para detectar conflito, não de cursor)
+let cursor = 0; // marca d'água devolvida pelo servidor (`marca`): tudo com versão menor já foi visto; é o ?desde= da próxima recarga
 let sujo = false,
   emVoo = false,
   denovo = false,
@@ -22,7 +24,6 @@ let sujo = false,
   tentativa = 0,
   ultimaRecarga = 0;
 
-const SNAP = 'smue:snap';
 const chaves = () => {
   const o = {};
   L.series.forEach(s => (o['T' + s.id] = JSON.stringify(s)));
@@ -52,22 +53,45 @@ function definir(d) {
   L.tops = (d.tops || []).map(tira);
   L.links = d.links || {};
   remoto = chaves();
+  cursor = Number(d.marca) || 0;
 }
 
 /* ---------- cópia local (offline) ---------- */
+// Se a cópia não puder ser gravada (nem no IndexedDB nem no localStorage), a pessoa precisa saber: sem ela, uma queda de rede
+// com alterações pendentes perde o que não foi enviado. O aviso fica na faixa do topo até uma gravação voltar a dar certo.
+const AVISO_SNAP = 'Sem espaço para guardar a cópia offline neste aparelho: sem internet, o que você alterar pode se perder.';
+let snapFalhou = false;
+// Com a cópia falhando, as frases "salvas neste aparelho" deixam de ser verdade: o aviso de falta de espaço as substitui.
+const mostrarFaixa = texto => faixa(snapFalhou ? (navigator.onLine ? '' : 'Sem conexão. ') + AVISO_SNAP : texto);
+
 let tSnap = null;
 function agendaSnap() {
   clearTimeout(tSnap);
   tSnap = setTimeout(salvarSnap, 500);
 }
-function salvarSnap() {
+async function salvarSnap() {
   if (!L.usuario) return;
-  guardar(SNAP, { uid: L.usuario.id, series: L.series, tops: L.tops, links: L.links, remoto, ver, blob: L.blob, usuario: L.usuario });
+  const ok = await guardarSnap({
+    uid: L.usuario.id,
+    series: L.series,
+    tops: L.tops,
+    links: L.links,
+    remoto,
+    ver,
+    cursor,
+    blob: L.blob,
+    usuario: L.usuario,
+    em: Date.now(),
+  });
+  if (!ok === snapFalhou) return; // nada mudou
+  snapFalhou = !ok;
+  if (snapFalhou) aviso(AVISO_SNAP, 9000);
+  mostrarFaixa(navigator.onLine ? '' : 'Sem conexão.');
 }
-const lerSnap = () => lerJSON(SNAP);
 export const limparSnap = () => {
   clearTimeout(tSnap);
-  apagar(SNAP);
+  snapFalhou = false;
+  return apagarSnap();
 };
 
 // Reaplica sobre os dados do servidor o que ficou sem enviar no aparelho.
@@ -106,18 +130,20 @@ function reaplicar(snap) {
 }
 
 export async function carregar() {
-  const snap = lerSnap();
+  const lendo = lerSnap(); // em paralelo com o pedido ao servidor (nunca rejeita)
   try {
     const d = await api('/api/dados');
+    const snap = await lendo;
     L.usuario = d.usuario;
     L.blob = !!d.blob;
     definir(d);
     if (snap && snap.uid === d.usuario.id && snap.series) reaplicar(snap);
-    else if (snap) limparSnap(); // cópia de outro usuário
+    else if (snap) await limparSnap(); // cópia de outro usuário
     salvarSnap();
     return { offline: false };
   } catch (e) {
     if (e.auth) throw e;
+    const snap = await lendo;
     if ((e.rede || e.status >= 500) && snap && snap.series) {
       L.series = snap.series;
       L.tops = snap.tops;
@@ -126,7 +152,8 @@ export async function carregar() {
       L.blob = !!snap.blob;
       remoto = snap.remoto || {};
       ver = snap.ver || {};
-      faixa('Sem conexão. Mostrando a última versão salva neste aparelho.');
+      cursor = Number(snap.cursor) || 0;
+      mostrarFaixa('Sem conexão. Mostrando a última versão salva neste aparelho.');
       if (diferente()) {
         sujo = true;
         agenda(5000);
@@ -270,7 +297,7 @@ async function rodar() {
     }
     tentativa = 0;
     sujo = false;
-    faixa(navigator.onLine ? '' : 'Sem conexão.');
+    mostrarFaixa(navigator.onLine ? '' : 'Sem conexão.');
     status('Salvo ✓');
     salvarSnap();
   } catch (e) {
@@ -280,7 +307,7 @@ async function rodar() {
     } else if (e.rede || e.status >= 500 || e.status === 429) {
       tentativa++;
       const s = Math.min(60, 2 * 2 ** (tentativa - 1));
-      faixa('Sem conexão com o servidor. Suas alterações estão salvas neste aparelho e serão enviadas automaticamente.');
+      mostrarFaixa('Sem conexão com o servidor. Suas alterações estão salvas neste aparelho e serão enviadas automaticamente.');
       status(`Não foi possível salvar. Nova tentativa em ${s}s…`, true);
       agenda(s * 1000);
       denovo = false;
@@ -303,20 +330,24 @@ export async function recarregarSuave({ ocupado = () => false } = {}) {
   if (sujo || emVoo || ocupado() || Date.now() - ultimaRecarga < 15000 || !navigator.onLine || !L.usuario) return;
   ultimaRecarga = Date.now();
   try {
-    // Incremental: só o que mudou desde a maior versão conhecida (com folga de 5 s por relógios de servidores diferentes).
-    const vs = Object.values(ver).filter(Number.isFinite);
-    const desde = vs.length ? Math.max(...vs) - 5000 : 0;
-    const d = await api('/api/dados' + (desde > 0 ? '?desde=' + desde : ''));
+    // Incremental: só o que mudou desde a marca d'água da última resposta do servidor (`marca`). Não vale a maior versão das linhas que
+    // este aparelho tem: ela inclui as versões das próprias gravações e passaria por cima de edições que outro aparelho fez antes delas.
+    const d = await api('/api/dados' + (cursor > 0 ? '?desde=' + cursor : ''));
     if (sujo || emVoo || ocupado()) return; // algo mudou enquanto buscava
     const antes = remoto;
-    const junta = (atual, mudou, ids) => {
+    // Quem sumiu: o servidor manda `apagados` (registro de exclusões desde a marca) ou, se esse registro já foi limpo, `ids` (todos os que existem).
+    const junta = (atual, mudou, apagados, ids) => {
       const m = new Map(atual.map(x => [x.id, x]));
       for (const r of mudou) m.set(r.id, tira(r));
-      const manter = new Set(ids);
-      return [...m.values()].filter(x => manter.has(x.id)).sort((a, b) => b.criado - a.criado);
+      if (apagados) for (const id of apagados) m.delete(id);
+      const manter = ids ? new Set(ids) : null;
+      return [...m.values()].filter(x => !manter || manter.has(x.id)).sort((a, b) => b.criado - a.criado);
     };
     const novo = d.parcial
-      ? { series: junta(L.series, d.series, d.ids.series), tops: junta(L.tops, d.tops, d.ids.tops) }
+      ? {
+          series: junta(L.series, d.series, d.apagados && d.apagados.series, d.ids && d.ids.series),
+          tops: junta(L.tops, d.tops, d.apagados && d.apagados.tops, d.ids && d.ids.tops),
+        }
       : { series: d.series.map(tira), tops: d.tops.map(tira) };
     const L0 = { series: L.series, tops: L.tops };
     L.series = novo.series;
@@ -324,10 +355,13 @@ export async function recarregarSuave({ ocupado = () => false } = {}) {
     L.links = d.links || {};
     const depois = chaves();
     const igual = Object.keys(depois).length === Object.keys(antes).length && Object.keys(depois).every(k => depois[k] === antes[k]);
+    const cursorAntes = cursor;
+    cursor = Number(d.marca) || 0;
     if (igual) {
       L.series = L0.series;
       L.tops = L0.tops;
       remoto = antes;
+      if (cursor !== cursorAntes) salvarSnap(); // só a marca andou
       return;
     }
     remoto = depois;
@@ -341,17 +375,17 @@ export async function recarregarSuave({ ocupado = () => false } = {}) {
 
 export function ligarRede() {
   addEventListener('online', () => {
-    faixa('');
+    mostrarFaixa('');
     if (sujo) agenda(0);
   });
-  addEventListener('offline', () => faixa('Sem conexão. As alterações ficam salvas neste aparelho.'));
+  addEventListener('offline', () => mostrarFaixa('Sem conexão. As alterações ficam salvas neste aparelho.'));
   addEventListener('beforeunload', e => {
     if (sujo) {
       salvarSnap();
       e.preventDefault();
     }
   });
-  if (!navigator.onLine) faixa('Sem conexão. As alterações ficam salvas neste aparelho.');
+  if (!navigator.onLine) mostrarFaixa('Sem conexão. As alterações ficam salvas neste aparelho.');
 }
 
 export function zerar() {
@@ -361,6 +395,7 @@ export function zerar() {
   L.usuario = null;
   remoto = {};
   ver = {};
+  cursor = 0;
   sujo = false;
   clearTimeout(timer);
 }
