@@ -181,7 +181,6 @@ test('dados: ETag igual devolve 304; ?desde= traz só o que mudou', { skip: PULA
   const etag = cheio.h.etag;
   assert.ok(etag);
   assert.equal((await chamar('dados', { metodo: 'GET', como: u, headers: { 'if-none-match': etag } })).code, 304);
-  await new Promise(r => setTimeout(r, 25)); // a versão é um relógio em milissegundos: garante que a edição vem depois da criação
   const v3 = Number((await sync(u, { titulos: [titulo('a2', { vis: [1], base: Number(criados.a2) })] })).body.versoes.a2);
   assert.ok(v3 > Number(criados.a1), 'a edição tem versão maior que a do título que não mudou');
   const inc = await chamar('dados', { metodo: 'GET', como: u, query: { desde: String(v3) } });
@@ -190,6 +189,144 @@ test('dados: ETag igual devolve 304; ?desde= traz só o que mudou', { skip: PULA
     ['a2'],
   );
 });
+
+/* ---------- versão por contador, cotas na transação e exclusões registradas (migração 009) ---------- */
+const semear = async (u, qtd, prefixo = 'seed') =>
+  pool.query(
+    `insert into titulos (id, user_id, tipo, nome, eps, vis, criado) select $2 || g, $1, 'tv', 'S', '{1}', '{0}', 1 from generate_series(1, $3::int) g`,
+    [u.id, prefixo, qtd],
+  );
+const semearTops = async (u, qtd) =>
+  pool.query(`insert into tops (id, user_id, nome, itens, criado) select 'tp' || g, $1, 'T', '[]'::jsonb, 1 from generate_series(1, $2::int) g`, [u.id, qtd]);
+const apagadosDe = async u => (await pool.query('select tipo, id from apagados where user_id = $1 order by tipo, id', [u.id])).rows.map(r => r.tipo + r.id);
+
+test(
+  'versão: vem da sequence; pedidos simultâneos da mesma conta recebem versões todas diferentes e a seguinte é maior que todas',
+  { skip: PULAR },
+  async () => {
+    const u = await criarUsuario();
+    const rs = await Promise.all([1, 2, 3, 4, 5, 6].map(i => sync(u, { titulos: [titulo('c' + i)] })));
+    const vs = rs.map(r => Number(Object.values(r.body.versoes)[0]));
+    assert.equal(new Set(vs).size, 6);
+    const [m] = (await pool.query('select max(atualizado) as m from titulos where user_id = $1', [u.id])).rows;
+    assert.equal(Number(m.m), Math.max(...vs));
+    const prox = Number((await sync(u, { titulos: [titulo('c7')] })).body.versoes.c7);
+    assert.ok(prox > Math.max(...vs));
+  },
+);
+
+test('cota: conta cheia recusa título novo (413) e continua aceitando atualizar os que já existem', { skip: PULAR }, async () => {
+  const u = await criarUsuario();
+  await semear(u, 5000);
+  const novo = await sync(u, { titulos: [titulo('novo')] });
+  assert.equal(novo.code, 413);
+  assert.match(novo.body.erro, /5000/);
+  assert.equal((await pool.query('select count(*)::int as n from titulos where user_id = $1', [u.id])).rows[0].n, 5000, 'a transação foi desfeita');
+  const base = Number((await linha(u, 'seed1')).atualizado);
+  const ok = await sync(u, { titulos: [titulo('seed1', { nome: 'Editado', base })] });
+  assert.equal(ok.code, 200);
+  assert.equal((await linha(u, 'seed1')).nome, 'Editado');
+});
+
+test(
+  'cota: dois pedidos simultâneos que juntos passariam do limite => só um entra (a conferência é dentro da transação, com a conta travada)',
+  { skip: PULAR },
+  async () => {
+    const u = await criarUsuario();
+    await semear(u, 4997);
+    const trio = p => [titulo(p + '1'), titulo(p + '2'), titulo(p + '3')];
+    const [a, b] = await Promise.all([sync(u, { titulos: trio('a') }), sync(u, { titulos: trio('b') })]);
+    assert.deepEqual([a.code, b.code].sort(), [200, 413]);
+    assert.equal((await pool.query('select count(*)::int as n from titulos where user_id = $1', [u.id])).rows[0].n, 5000);
+
+    const v = await criarUsuario();
+    await semearTops(v, 199);
+    const [c, d] = await Promise.all([1, 2].map(i => sync(v, { tops: [{ id: 'novo' + i, nome: 'T', itens: [], criado: 1, base: null }] })));
+    assert.deepEqual([c.code, d.code].sort(), [200, 413]);
+    assert.equal((await pool.query('select count(*)::int as n from tops where user_id = $1', [v.id])).rows[0].n, 200);
+  },
+);
+
+test(
+  'exclusões: só o que foi apagado de verdade vira registro; ?desde= recebe `apagados` (e não a lista de ids); recriar o id limpa o registro',
+  { skip: PULAR },
+  async () => {
+    const u = await criarUsuario();
+    const v = (await sync(u, { titulos: [titulo('x1'), titulo('x2')], tops: [{ id: 'p1', nome: 'T', itens: [], criado: 1, base: null }] })).body.versoes;
+    const top = (await sync(u, { tops: [{ id: 'p2', nome: 'T2', itens: [], criado: 1, base: null }] })).body.versoes;
+    const del = await sync(u, { del: { titulos: [{ id: 'x1', base: v.x1 }], tops: [{ id: 'p2', base: top.p2 }] } });
+    assert.deepEqual(del.body.conflitos, []);
+    assert.deepEqual(await apagadosDe(u), ['Pp2', 'Tx1']);
+
+    const inc = await chamar('dados', { metodo: 'GET', como: u, query: { desde: String(v.x2) } });
+    assert.equal(inc.body.parcial, true);
+    assert.deepEqual(inc.body.apagados, { series: ['x1'], tops: ['p2'] });
+    assert.equal(inc.body.ids, undefined, 'sem a lista de todos os ids');
+
+    const velha = await sync(u, { del: { titulos: [{ id: 'x2', base: Number(v.x2) - 1 }] } });
+    assert.deepEqual(velha.body.conflitos, ['x2']);
+    assert.deepEqual(await apagadosDe(u), ['Pp2', 'Tx1'], 'conflito não registra exclusão');
+
+    await sync(u, { titulos: [titulo('x1')], tops: [{ id: 'p2', nome: 'T2', itens: [], criado: 1, base: null }] });
+    assert.deepEqual(await apagadosDe(u), [], 'o id voltou a existir');
+    assert.equal((await chamar('dados', { metodo: 'GET', como: u, query: { desde: String(v.x2) } })).body.apagados.series.length, 0);
+  },
+);
+
+test('exclusões: ?desde= anterior à última limpeza (poda_ate) cai na lista completa de ids, como antes', { skip: PULAR }, async () => {
+  const u = await criarUsuario();
+  const v = (await sync(u, { titulos: [titulo('y1'), titulo('y2')] })).body.versoes;
+  await sync(u, { del: { titulos: [{ id: 'y1', base: v.y1 }] } });
+  await pool.query('update usuarios set poda_ate = $2 where id = $1', [u.id, Number(v.y2) + 1000]);
+  const inc = await chamar('dados', { metodo: 'GET', como: u, query: { desde: String(v.y2) } });
+  assert.deepEqual(inc.body.ids, { series: ['y2'], tops: [] });
+  assert.equal(inc.body.apagados, undefined);
+});
+
+test('cron: remove exclusões com mais de 90 dias, guarda até onde limpou (poda_ate) e preserva as recentes', { skip: PULAR }, async () => {
+  process.env.CRON_SECRET = 'segredo-do-cron-de-teste';
+  const u = await criarUsuario();
+  const agora = Date.now();
+  await pool.query(`insert into apagados (user_id, tipo, id, versao, criado) values ($1, 'T', 'velho', 777, $2), ($1, 'T', 'novo', 888, $3)`, [
+    u.id,
+    agora - 100 * 864e5,
+    agora,
+  ]);
+  const r = await chamar('cron', { metodo: 'GET', headers: { authorization: 'Bearer ' + process.env.CRON_SECRET } });
+  assert.equal(r.code, 200, JSON.stringify(r.body));
+  assert.ok(r.body.exclusoes >= 1);
+  assert.deepEqual(await apagadosDe(u), ['Tnovo']);
+  assert.equal(Number((await pool.query('select poda_ate from usuarios where id = $1', [u.id])).rows[0].poda_ate), 777);
+  // desde antes da poda => lista completa; depois => só os avisos
+  assert.ok((await chamar('dados', { metodo: 'GET', como: u, query: { desde: '700' } })).body.ids);
+  assert.deepEqual((await chamar('dados', { metodo: 'GET', como: u, query: { desde: '800' } })).body.apagados, { series: ['novo'], tops: [] });
+});
+
+test(
+  'cron (datas de lançamento): a versão da linha vem da sequence e sobe só quando algo mudou; o aparelho com a versão antiga cai em conflito',
+  { skip: PULAR },
+  async () => {
+    const { atualizarProximos } = require('../api/_atualizar');
+    const sql = require('./pg-como-neon').criarSql(pool);
+    const u = await criarUsuario();
+    const v = (await sync(u, { titulos: [titulo('z1', { tmdb: 424242 })] })).body.versoes;
+    const agora = Date.now(),
+      buscar = async () => ({ proximo: { d: '2099-12-05', t: 1, e: 2 } });
+    const r1 = await atualizarProximos(sql, { agora, hoje: '2026-11-01', buscar });
+    assert.ok(r1.atualizados >= 1);
+    const depois = await linha(u, 'z1');
+    assert.deepEqual(depois.proximo, { d: '2099-12-05', t: 1, e: 2 });
+    assert.ok(Number(depois.atualizado) > Number(v.z1));
+    // segunda rodada com o mesmo resultado: nada mudou, a versão fica
+    await pool.query('update titulos set tmdb_verificado = 0 where user_id = $1', [u.id]);
+    const r2 = await atualizarProximos(sql, { agora: agora + 1, hoje: '2026-11-01', buscar });
+    assert.equal(r2.atualizados, 0);
+    assert.equal(Number((await linha(u, 'z1')).atualizado), Number(depois.atualizado));
+    // quem ainda tinha a versão antiga não sobrescreve: conflito
+    const velho = await sync(u, { titulos: [titulo('z1', { tmdb: 424242, vis: [3], base: Number(v.z1) })] });
+    assert.deepEqual(velho.body.conflitos, ['z1']);
+  },
+);
 
 /* ---------- contas, senha e limites ---------- */
 test('cadastro e login de ponta a ponta: o hash guardado já tem o custo atual; e-mail repetido dá 409 (índice único)', { skip: PULAR }, async () => {
