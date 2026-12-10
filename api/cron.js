@@ -1,13 +1,16 @@
 const { db, rota, erro, igual } = require('./_lib');
 const { esc } = require('./_texto');
 
-const DIA = 864e5;
+const DIA = 864e5,
+  RETENCAO_EXCLUSOES = 90 * DIA;
 
 // Faxina e avisos diários (Vercel Cron, veja "crons" no vercel.json). A Vercel envia "Authorization: Bearer <CRON_SECRET>".
 //  - próximo lançamento de cada título, consultado no TMDb pelo servidor (_atualizar.js), para os avisos não dependerem de o app ter sido aberto;
 //  - avisos de episódios que saem hoje, por notificação push (_notificar.js), sempre DEPOIS da etapa anterior;
 //  - tentativas de login antigas e já desbloqueadas;
 //  - links vencidos (redefinição de senha e confirmação de troca de e-mail);
+//  - registros de exclusão (tabela `apagados`) com mais de 90 dias; `usuarios.poda_ate` guarda até que versão já foram limpos
+//    (quem sincronizar a partir de uma versão anterior recebe a lista completa de ids em vez dos avisos de exclusão);
 //  - capas do Blob que nenhum título usa mais (órfãs, com mais de 24 h para não pegar envio em andamento).
 // Cada etapa que falha não derruba as outras, mas a execução termina com erro (HTTP 500 e `falhas` na resposta), para aparecer como falha nos
 // logs da Vercel em vez de passar por sucesso. Com ALERTA_EMAIL (e o Resend configurado), também chega um e-mail; o cron roda uma vez por dia.
@@ -85,6 +88,12 @@ module.exports = rota(
     const capasRegistro = await apagados(
       sql`with d as (delete from capas c where c.criado < ${agora - DIA} and not exists (select 1 from titulos t where t.capa = c.url) returning 1) select count(*)::int as n from d`,
     );
+    const exclusoes = await apagados(
+      sql`with d as (delete from apagados where criado < ${agora - RETENCAO_EXCLUSOES} returning user_id, versao),
+        m as (select user_id, max(versao) as v from d group by user_id),
+        u as (update usuarios set poda_ate = greatest(poda_ate, m.v) from m where usuarios.id = m.user_id returning 1)
+        select count(*)::int as n from d`,
+    );
     const falhas = [];
     // 1) Datas de lançamento: consulta o TMDb (deduplicado entre contas, em lotes e com limite de tempo). Falha aqui não impede os avisos.
     let proximos = { ativo: false };
@@ -113,7 +122,7 @@ module.exports = rota(
       falhas.push({ etapa: 'capas', motivo: motivo(e) });
       capasBlob = null;
     }
-    const resumo = { tentativas, links, capasBlob, capasRegistro, proximos, push };
+    const resumo = { tentativas, links, capasBlob, capasRegistro, exclusoes, proximos, push };
     if (!falhas.length) return res.json({ ok: true, ...resumo });
     const avisado = await alertar(falhas);
     res.status(500).json({ ok: false, falhas, avisado, ...resumo });
