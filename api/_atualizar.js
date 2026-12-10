@@ -54,13 +54,16 @@ async function atualizarProximos(
         const novo = (s.value && s.value.proximo) || null;
         // Só grava a data nova se ela não for a de hoje (veja o topo). `atualizado` só sobe quando algo mudou de fato: assim os
         // aparelhos abertos veem a data nova (a ETag da biblioteca muda) e, se tiverem edição pendente, caem no fluxo normal de conflito.
+        // A versão vem de versao_seq (a mesma do /api/sync) e a conta é travada como lá (lock até o fim da instrução): a gravação do cron
+        // também respeita a ordem de commit = ordem de versão. `antes` (versão anterior) diz se mudou, já que o RETURNING só vê a linha nova.
         const linhas = await sql`
-          update titulos set
-            atualizado = case when coalesce(proximo->>'d', '') <> ${hoje} and proximo is distinct from ${novo ? JSON.stringify(novo) : null}::jsonb then ${agora} else atualizado end,
-            proximo = case when coalesce(proximo->>'d', '') = ${hoje} then proximo else ${novo ? JSON.stringify(novo) : null}::jsonb end,
+          update titulos t set
+            atualizado = case when coalesce(t.proximo->>'d', '') <> ${hoje} and t.proximo is distinct from ${novo ? JSON.stringify(novo) : null}::jsonb then nextval('versao_seq') else t.atualizado end,
+            proximo = case when coalesce(t.proximo->>'d', '') = ${hoje} then t.proximo else ${novo ? JSON.stringify(novo) : null}::jsonb end,
             tmdb_verificado = ${agora}
-          where tipo = ${tipo} and tmdb = ${tmdb}
-          returning atualizado = ${agora} as mudou`;
+          from (select user_id, id, atualizado as antes, pg_advisory_xact_lock(hashtextextended(user_id, 0)) from titulos where tipo = ${tipo} and tmdb = ${tmdb}) o
+          where t.user_id = o.user_id and t.id = o.id
+          returning t.atualizado <> o.antes as mudou`;
         r.atualizados += linhas.filter(l => l.mudou).length;
       } else {
         // Título apagado do TMDb ou erro só dele: marca como verificado (sem mexer na data) para não travar a fila nos mesmos ids todo dia.
