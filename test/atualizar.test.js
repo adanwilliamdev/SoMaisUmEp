@@ -38,7 +38,7 @@ const limpar = () => {
   banco.resposta = () => [];
 };
 const selects = () => banco.consultas.filter(c => /group by tipo, tmdb/.test(c.texto));
-const updates = () => banco.consultas.filter(c => /^update titulos set/.test(c.texto));
+const updates = () => banco.consultas.filter(c => /^update titulos (t )?set/.test(c.texto));
 const sql = (strings, ...vals) => falsos['@neondatabase/serverless'].neon()(strings, ...vals);
 
 test('atualizarProximos: sem TMDb configurado não consulta nada (e não falha)', async () => {
@@ -68,7 +68,7 @@ test('atualizarProximos: uma consulta ao TMDb e um update por título, valendo p
     { tipo: 'movie', tmdb: 200 },
   ];
   const linhas = [{ mudou: true }, { mudou: true }, { mudou: false }];
-  banco.resposta = t => (/group by tipo, tmdb/.test(t) ? fila : /^update titulos set/.test(t) ? linhas : []);
+  banco.resposta = t => (/group by tipo, tmdb/.test(t) ? fila : /^update titulos (t )?set/.test(t) ? linhas : []);
   const chamadas = [];
   const buscar = async (tipo, id) => {
     chamadas.push([tipo, id]);
@@ -91,8 +91,11 @@ test('atualizarProximos: não troca a data de quem sai HOJE (o aviso ainda não 
   banco.resposta = t => (/group by tipo, tmdb/.test(t) ? [{ tipo: 'tv', tmdb: 100 }] : [{ mudou: false }]);
   await atualizarProximos(sql, { agora: AGORA, hoje: HOJE, buscar: async () => ({ proximo: { d: '2026-11-21' } }) });
   const u = updates()[0];
-  assert.match(u.texto, /proximo = case when coalesce\(proximo->>'d', ''\) = \? then proximo else/);
-  assert.match(u.texto, /atualizado = case when coalesce\(proximo->>'d', ''\) <> \? and proximo is distinct from/);
+  assert.match(u.texto, /proximo = case when coalesce\(t\.proximo->>'d', ''\) = \? then t\.proximo else/);
+  assert.match(u.texto, /atualizado = case when coalesce\(t\.proximo->>'d', ''\) <> \? and t\.proximo is distinct from/);
+  // a versão vem da sequence (nunca do relógio) e a conta é travada como no /api/sync
+  assert.match(u.texto, /then nextval\('versao_seq'\) else t\.atualizado end/);
+  assert.match(u.texto, /pg_advisory_xact_lock\(hashtextextended\(user_id, 0\)\)/);
   assert.equal(u.vals.filter(v => v === HOJE).length, 2);
 });
 
@@ -198,7 +201,7 @@ test('cron: atualiza as datas ANTES dos avisos e uma falha nessa etapa não impe
     banco.resposta = t => {
       if (/with d as \(delete/.test(t)) return [{ n: 0 }];
       if (/group by tipo, tmdb/.test(t)) return [{ tipo: 'tv', tmdb: 100 }];
-      return /^update titulos set/.test(t) ? [{ mudou: true }] : [];
+      return /^update titulos (t )?set/.test(t) ? [{ mudou: true }] : [];
     };
     const res = novoRes();
     await cron(req, res);
