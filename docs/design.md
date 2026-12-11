@@ -88,3 +88,15 @@ Só o visual (e a marcação dos carrosséis) foi refeito. Os `data-act` que o J
 - **Arquivos** (`public/icons/`): `icon.svg` (ícone completo: contorno de 10, sombra suave, perfuração e ▶), `favicon.svg` (versão simplificada para 16–32 px: ingresso maior, contorno grosso, só o “+1”), `icon-192.png`, `icon-512.png` (cantos arredondados), `icon-maskable-512.png` (quadrado, ingresso a 88% para caber na zona segura do Android) e `apple-touch-icon.png` (180, quadrado e sem transparência).
 - **Gerar os PNGs**: `python3 scripts/gerar-icones.py` (Pillow e numpy; só para quem mexe na marca). Ele redesenha a mesma geometria do `icon.svg`: se mudar o desenho ou as cores, altere os dois.
 - **Nome**: “Só**MaisUm**Ep” em Inter: **Só** em 500, **MaisUm** em 800 e **Ep** em 800 na cor `--acc` (cabeçalho, tela de entrada e assinatura da imagem de compartilhar). O texto continua sendo “SóMaisUmEp” para leitores de tela e para o título da página.
+
+## Fluidez e acabamento (v6.2)
+
+Tudo é melhoria progressiva: navegador sem suporte apenas não anima, e `prefers-reduced-motion` desliga os movimentos.
+
+- **Luz ambiente**: `.casa::before` (fixo) com um brilho coral a 10% no canto superior. Não é textura nem `background` do `body`.
+- **Troca de aba**: View Transitions só no `#app` (`view-transition-name:conteudo`); cabeçalho e dock não piscam. `main.js` trata as promessas da transição (trocar de aba rápido "pula" a anterior).
+- **Painel de detalhes**: entra e **sai** animado (transições com `allow-discrete` + `@starting-style`), lateral no computador e gaveta no celular.
+- **Capas**: zoom de 5% na imagem e sombra em duas camadas ao passar o mouse; cada capa surge suavemente ao entrar na tela (`animation-timeline:view()`).
+- **Cabeçalho**: ganha divisória e sombra só depois de rolar (`animation-timeline:scroll()`); a barra de filtros usa vidro fosco.
+- **Botões e +1/−1**: o +1 usa a propriedade `scale` (mola) para não brigar com o `transform` da grade; botão primário com brilho coral e elevação.
+- **Estado vazio**, cartão de tempo total, gráficos (barras crescem) e Tops (hover, nº 1 maior) com acabamento próprio.
