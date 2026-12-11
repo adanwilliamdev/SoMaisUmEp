@@ -23,7 +23,8 @@ import { UI, capa, carrossel, ICO_MAIS, ICO_MENOS, ICO_OK } from './comum.js';
 // Segmentos da faixa de episódios: um por episódio, no máximo 40.
 const segs = s => Math.max(1, Math.min(tot(s), 40));
 
-// Selo "Novo ep sexta" / "Estreia em 12 nov" (some sozinho quando a data passa).
+// Selo "Novo ep sexta" / "Estreia em 12 nov" (some sozinho quando a data passa). Fica sobre a capa, ao lado do +1:
+// assim todo cartão tem o mesmo bloco de texto (título + andamento) e as linhas da grade ficam alinhadas.
 const chipLanc = s => {
   const l = lancamento(s);
   return l ? html`<span class="lanc${l.dias <= 1 ? ' perto' : ''}">${l.texto}</span>` : '';
@@ -56,11 +57,11 @@ export function cardHtml(s, n = 0, agrupado = false) {
   const prog = !mv && est === 'assistindo' ? html`<span class="meta-n">${vis(s)}/${tot(s)}<span class="sr"> episódios vistos</span></span>` : '';
   return html`<article class="card" data-id="${s.id}" data-est="${estadoLista(s)}" data-i="${Math.min(n, 14)}">
       <div class="poster">
-        <button class="capa" data-act="abrir" aria-label="Abrir ${s.nome}">${capa(s.nome, s.capa)}${chip}${s.nota_pessoal != null ? html`<span class="sel dir" title="Minha nota">★ ${s.nota_pessoal}</span>` : ''}${mv ? '' : fio(s)}</button>
+        <button class="capa" data-act="abrir" aria-label="Abrir ${s.nome}">${capa(s.nome, s.capa)}${chip}${s.nota_pessoal != null ? html`<span class="sel dir" title="Minha nota">★ ${s.nota_pessoal}</span>` : ''}${chipLanc(s)}${mv ? '' : fio(s)}</button>
         ${menos}
         ${prx ? html`<button class="mais" data-act="mais" aria-label="${mv ? 'Marcar ' + s.nome + ' como visto' : '+1 episódio de ' + s.nome}" title="${mv ? 'Marcar como visto' : '+1 episódio'}">${mv ? ICO_OK : html`${ICO_MAIS}<b>1</b>`}</button>` : ''}
       </div>
-      <h3>${s.nome}</h3><small class="meta"><span class="meta-t">${rotulo(s)}${mv && s.ano ? ' · ' + s.ano : ''}</span> ${prog}</small>${chipLanc(s)}
+      <h3 title="${s.nome}">${s.nome}</h3><small class="meta"><span class="meta-t">${rotulo(s)}${mv && s.ano ? ' · ' + s.ano : ''}</span> ${prog}</small>
     </article>`;
 }
 
@@ -70,7 +71,7 @@ export function cardContinuar(s, n = 0) {
   const mais = prx ? html`<button class="mais" data-act="mais" aria-label="+1 episódio de ${s.nome}" title="+1 episódio">${ICO_MAIS}<b>1</b></button>` : '';
   return html`<article class="card cc" data-id="${s.id}" data-est="${estado(s)}" data-i="${Math.min(n, 14)}">
       <div class="poster"><button class="capa" data-act="abrir" aria-label="Abrir ${s.nome}">${capa(s.nome, s.capa, n === 0)}${fio(s)}</button>${mais}</div>
-      <h3>${s.nome}</h3><small class="meta"><span class="meta-t">${prx ? `T${prx[0]} · E${prx[1]}` : ''}</span><span class="meta-n">${vis(s)}/${tot(s)}<span class="sr"> episódios vistos</span></span></small>
+      <h3 title="${s.nome}">${s.nome}</h3><small class="meta"><span class="meta-t">${prx ? `T${prx[0]} · E${prx[1]}` : ''}</span><span class="meta-n">${vis(s)}/${tot(s)}<span class="sr"> episódios vistos</span></span></small>
     </article>`;
 }
 
