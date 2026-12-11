@@ -8,6 +8,7 @@ import { htmlOnde } from './detalhe.js';
 /* ---------- descobrir ---------- */
 // `d` = { radar }: radar é { dna, resultados }, 'carregando', 'erro' ou null (ainda não há o que cruzar).
 const nomeTipo = tipo => (tipo === 'movie' ? 'filmes' : 'séries');
+const ICO_RADAR = raw('<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></svg>');
 const ICO_INFO = raw('<svg class="porque-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>');
 
 function itemRadar(x, tipo, sementes) {
@@ -74,7 +75,8 @@ export function htmlDescobrir(tipo, d) {
     const dica = sem.length
       ? html`<br><small>Não achei no TMDb: ${sem.slice(0, 3).join(', ')}${sem.length > 3 ? '…' : ''}. Abra o título, toque em Editar › Buscar no TMDb e ligue-o para entrar no radar.</small>`
       : '';
-    return html`<div class="vazio">O radar ainda não tem de onde partir.<br><small>Comece a assistir, conclua ou avalie com nota 7 ou mais ao menos um ${tipo === 'movie' ? 'filme' : 'título'} e as sugestões aparecem aqui, sempre dizendo por quê.</small>${dica}</div>`;
+    return html`<div class="vazio">${ICO_RADAR}<p><b>O radar ainda não tem de onde partir.</b><br><small>Comece a assistir, conclua ou avalie com nota 7 ou mais ao menos um ${tipo === 'movie' ? 'filme' : 'título'} e as sugestões aparecem aqui, sempre dizendo por quê.</small>${dica}</p>
+      <a class="btn sec" href="#${tipo === 'movie' ? 'filmes' : 'series'}">Ir para ${tipo === 'movie' ? 'meus filmes' : 'minhas séries'}</a></div>`;
   }
   const nao = new Set((d.dispensados || []).map(String));
   const lista = (r.resultados || []).filter(x => !jaNaEstante(L.series, tipo, x) && !nao.has(String(x.id)));
