@@ -177,6 +177,12 @@ export const acoes = {
     campo.focus();
     campo.setSelectionRange(campo.value.length, campo.value.length);
   },
+  // Ideia de nome no estado vazio: preenche o campo e deixa o cursor nele (criar continua sendo um clique em "Criar").
+  'top-sugestao': ({ b }) => {
+    const c = $('#nt');
+    c.value = b.dataset.nome;
+    c.focus();
+  },
   'novo-top': () => {
     const v = $('#nt').value.trim();
     if (!v) return;
