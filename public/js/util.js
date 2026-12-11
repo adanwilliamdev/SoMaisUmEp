@@ -29,14 +29,32 @@ export function status(t, erro) {
 export function aviso(texto, ms = 4200) {
   const caixa = $('#avisos');
   if (!caixa) return;
-  const el = document.createElement('div');
-  el.className = 'aviso-flutuante';
-  el.textContent = texto;
+  const el = document.createElement('div'),
+    t = document.createElement('span'),
+    x = document.createElement('button');
+  el.className = 'aviso-flutuante dispensavel';
+  t.textContent = texto;
+  x.type = 'button';
+  x.className = 'aviso-fecha';
+  x.setAttribute('aria-label', 'Dispensar aviso');
+  x.textContent = '✕';
+  el.append(t, x);
   caixa.append(el);
-  setTimeout(() => {
+  // Sai sozinho, mas espera enquanto o mouse está em cima (dá tempo de ler); ✕ ou um toque dispensa na hora.
+  let timer = null;
+  const sai = () => {
+    clearTimeout(timer);
     el.classList.add('sai');
     setTimeout(() => el.remove(), 300);
-  }, ms);
+  };
+  const arma = () => {
+    clearTimeout(timer);
+    timer = setTimeout(sai, ms);
+  };
+  el.addEventListener('mouseenter', () => clearTimeout(timer));
+  el.addEventListener('mouseleave', arma);
+  el.addEventListener('click', sai);
+  arma();
 }
 
 // Anúncio só para leitores de tela (região invisível com aria-live). Serve para dizer o que mudou quando
