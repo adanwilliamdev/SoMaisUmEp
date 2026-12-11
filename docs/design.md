@@ -100,3 +100,6 @@ Tudo é melhoria progressiva: navegador sem suporte apenas não anima, e `prefer
 - **Cabeçalho**: ganha divisória e sombra só depois de rolar (`animation-timeline:scroll()`); a barra de filtros usa vidro fosco.
 - **Botões e +1/−1**: o +1 usa a propriedade `scale` (mola) para não brigar com o `transform` da grade; botão primário com brilho coral e elevação.
 - **Estado vazio**, cartão de tempo total, gráficos (barras crescem) e Tops (hover, nº 1 maior) com acabamento próprio.
+- **Avisos** (`#avisos`): no computador ficam no canto inferior direito (no celular, centralizados acima do dock). Têm botão ✕, um toque dispensa, e o tempo de saída pausa enquanto o mouse está em cima.
+- **Estados vazios** (estante, Descobrir, Tops): ícone em círculo coral, título, explicação e uma ação (Descobrir leva às séries/filmes; Tops oferece nomes de ranking prontos, que só preenchem o campo).
+- **Descobrir e Tops**: títulos de seção com marca coral, DNA com hover coral, capas do radar com zoom, e controles de mover/remover dos Tops discretos até a linha receber mouse ou foco.
