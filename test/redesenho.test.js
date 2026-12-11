@@ -130,7 +130,11 @@ test('layout: cabeçalho de vidro fixo com abas de texto, container centralizado
   assert.match(css, /--max:1280px;--gut:24px/);
   assert.match(css, /@media \(min-width:900px\)\{:root\{--gut:48px\}\}/);
   assert.match(css, /\.palco\{[^}]*max-width:var\(--max\);margin:0 auto;padding:0 var\(--gut\)/);
-  assert.match(css, /@media \(min-width:640px\)\{\.grade\{grid-template-columns:repeat\(auto-fill,minmax\(180px,1fr\)\);gap:24px\}\}/);
+  assert.match(
+    css,
+    /\.grade\{display:grid;grid-template-columns:repeat\(var\(--cols\),minmax\(0,1fr\)\);gap:var\(--gap-v\) var\(--gap-g\)\}/,
+    'grade com número de colunas por faixa de largura',
+  );
   assert.match(css, /\.ferramentas:not\(\.centro\) \.barra-acoes\{position:sticky;top:calc\(var\(--topo\)/);
   assert.match(
     css,
@@ -199,4 +203,45 @@ test('gesto de deslizar: só toque, só na grade, e usa os botões de sempre (+1
   assert.match(j, /querySelector\('\.mais'\)\?\.click\(\)/);
   assert.match(j, /querySelector\('\[data-act="abrir"\]'\)\?\.click\(\)/);
   assert.match(css, /\.grade \.poster\{touch-action:pan-y\}/);
+});
+
+test('cartões iguais: grade e faixas dividem o mesmo número de colunas, e todo cartão tem título de uma linha e o selo de lançamento sobre a capa', async () => {
+  // colunas por largura (2, 3, 4, 5 e 6), usadas pela grade e pelas faixas
+  assert.match(css, /:root\{--cols:2;--gap-g:14px;--gap-v:28px\}/);
+  for (const [min, n] of [
+    [520, 3],
+    [760, 4],
+    [1020, 5],
+    [1240, 6],
+  ])
+    assert.match(css, new RegExp(`@media \\(min-width:${min}px\\)\\{:root\\{--cols:${n}`), `${n} colunas a partir de ${min}px`);
+  // a faixa faz a mesma conta da grade (largura de uma coluna) e o Próximos episódios ocupa duas colunas
+  assert.match(css, /\.carrossel\{--cw:calc\(\(100cqw - \(var\(--cols\) - 1\) \* var\(--gap-g\)\) \/ var\(--cols\)\)\}/);
+  assert.match(css, /\.prox-i\{width:min\(calc\(var\(--cw\) \* 2 \+ var\(--gap-g\)\)/);
+  assert.match(css, /gap:var\(--gap-g\);margin:0;padding:8px 2px 10px/, 'as faixas usam o mesmo espaço entre cartões da grade');
+  // título numa linha só e andamento embaixo: mesma altura de texto em todos os cartões
+  assert.match(css, /\.card h3\{[^}]*white-space:nowrap/);
+  assert.doesNotMatch(css, /\.card h3\{[^}]*line-clamp/);
+  const V = await import('../public/js/views.js');
+  const iso = n => {
+    const d = new Date(Date.now() + n * 864e5);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const h = String(V.cardHtml(serie({ nome: 'Série com nome bem comprido para testar', proximo: { d: iso(2), t: 1, e: 2 } }), 0));
+  assert.match(h, /<h3 title="Série com nome bem comprido para testar">/, 'o nome inteiro fica no tooltip');
+  assert.match(h, /<button class="capa"[^>]*>[\s\S]*?<span class="lanc[\s\S]*?<\/button>/, 'o selo de lançamento fica dentro da capa');
+  assert.doesNotMatch(h, /<\/small><span class="lanc/, 'e não numa linha extra abaixo do título');
+});
+
+test('Tops: cada ranking tem a altura do conteúdo, e o título e a nota de rodapé ficam na mesma coluna', async () => {
+  assert.match(css, /\.tops\{[^}]*align-items:start/);
+  assert.match(css, /\.top li \.tx\{flex:1;display:grid/);
+  const V = await import('../public/js/views.js');
+  const { L } = await import('../public/js/loja.js');
+  L.series = [];
+  L.tops = [{ id: 't1', nome: 'Meu top', itens: [{ t: 'Um', obs: 'boa' }, { t: 'Dois' }], criado: 1 }];
+  const h = String(V.viewTops());
+  assert.equal((h.match(/<div class="tx"><span class="t">/g) || []).length, 2);
+  assert.equal((h.match(/<div class="obs">/g) || []).length, 2, 'cada item mantém a sua nota de rodapé (o JS procura por .obs)');
+  L.tops = [];
 });
