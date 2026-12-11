@@ -54,16 +54,29 @@ const refresca = () => {
   else if (aba() === '#descobrir') descobrir.pintaDesc();
 };
 
+// Troca de aba: com View Transitions o conteúdo faz um fundido suave (só o #app; veja style.css). Sem suporte ou com
+// "reduzir movimento", cai no comportamento de sempre (animação `entra`).
+const podeTransicao = () => typeof document.startViewTransition === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches;
 addEventListener('hashchange', () => {
-  ctx.animar = true;
   V.UI.busca = '';
-  scrollTo({ top: 0, behavior: 'instant' });
-  render();
-  // Ao trocar de aba o foco vai para o título da página nova (sem isso, quem usa teclado ou leitor de tela fica "perdido" no menu).
-  const h1 = app.querySelector('h1');
-  if (h1 && ctx.logado) {
-    h1.tabIndex = -1;
-    h1.focus({ preventScroll: true });
+  const trocar = () => {
+    scrollTo({ top: 0, behavior: 'instant' });
+    render();
+    // Ao trocar de aba o foco vai para o título da página nova (sem isso, quem usa teclado ou leitor de tela fica "perdido" no menu).
+    const h1 = app.querySelector('h1');
+    if (h1 && ctx.logado) {
+      h1.tabIndex = -1;
+      h1.focus({ preventScroll: true });
+    }
+  };
+  if (ctx.logado && podeTransicao()) {
+    ctx.animar = false; // o fundido já anima; a classe `entra` seria um segundo movimento
+    // Trocar de aba de novo no meio do fundido "pula" a transição anterior: as promessas rejeitam, e isso não é erro.
+    const t = document.startViewTransition(trocar);
+    for (const p of [t.ready, t.finished, t.updateCallbackDone]) p.catch(() => {});
+  } else {
+    ctx.animar = true;
+    trocar();
   }
 });
 
