@@ -40,7 +40,7 @@ Para trocar uma cor, mude só os blocos de tokens (claro e escuro) e rode `npm t
 - **Minha conta**: importar lista, backup e exportação, avisos, trocar senha/e-mail, sair e excluir conta.
 - **Estante**: título → números em linha → *Continuar assistindo* → *Próximos episódios* → filtros → grupos por estado.
   - **Números**: `300 séries • 2757 episódios vistos • 215 concluídas`, sem pílulas. O número vai em branco e a descrição em cinza; o ponto médio vem de CSS (`.stat + .stat::before`).
-  - **Grade**: `repeat(auto-fill, minmax(180px, 1fr))` com `gap: 24px` (a partir de 640px; abaixo disso a coluna mínima é 140px para manter duas colunas no celular). Nenhum cartão é cortado na lateral.
+  - **Grade**: `repeat(var(--cols), minmax(0,1fr))`. `--cols` muda por largura de tela (2 até 519px, 3 a partir de 520, 4 de 760, 5 de 1020, 6 de 1240) com `--gap-g` (horizontal) e `--gap-v` (vertical). Os carrosséis fazem a mesma conta (`.carrossel{--cw:...}` com `cqw`), então todo cartão da estante tem a mesma largura e as colunas alinham entre seções; *Próximos episódios* ocupa 2 colunas.
   - **Cartão**: capa 2:3 com cantos de 16px; o **fio de progresso de 3px** fica colado na base da imagem; o **+1** é um botão redondo de vidro no canto inferior direito que vira coral ao passar o mouse (no computador, dentro da grade, ele só aparece ao passar o mouse sobre a capa).
   - **Carrosséis** (*Continuar assistindo* e *Próximos episódios*, classe `.carrossel`): todos os itens de uma faixa têm a mesma largura e proporção, sem card gigante. Setas flutuantes discretas nas pontas (só com mouse, ao passar por cima) e um véu de esmaecimento na borda indicam que há mais itens. O JS (`marcaCarrosseis`, em `telas/ctx.js`) marca `.m-esq` / `.m-dir` conforme a rolagem; a seta de um lado some quando não há para onde rolar. No celular a faixa vai até a borda da tela e rola com o dedo.
   - *Continuar assistindo*: os títulos usam a capa vertical 2:3 (os dados só têm pôster, sem imagem de cena), com `T5 · E10` e `55/62` embaixo do título.
@@ -77,7 +77,9 @@ Só o visual (e a marcação dos carrosséis) foi refeito. Os `data-act` que o J
 ## Ajustes de encaixe (cartões)
 
 - **Linha de apoio do cartão** (`.meta`): o rótulo (`Próximo: T5 · E10`) fica à esquerda e corta com reticências; o andamento (`55/62`) fica fixo à direita (`.meta-n`, com "episódios vistos" só para leitor de tela).
-- **Aviso de lançamento** (`.lanc`): ponto alinhado à primeira linha e quebra equilibrada (`text-wrap:balance`).
+- **Aviso de lançamento** (`.lanc`): selo no canto superior esquerdo da capa (desce para a segunda linha quando há selo de estado ou nota), para que todo cartão tenha só título e andamento.
+- **Título do cartão**: uma linha com reticências e o nome inteiro em `title`.
+- **Tops**: cada ranking tem a altura do próprio conteúdo; título e nota de rodapé ficam na coluna `.tx`, e no computador o convite "+ nota de rodapé" sai do fluxo (sem a linha crescer ao passar o mouse).
 - **Texto só para leitor de tela** (`.sr`): `<table class="sr">` vira bloco, senão alargava a página no celular sem perder a semântica de tabela.
 - **Top 10**: no celular pequeno os cartões de estatística têm menos respiro lateral.
 
