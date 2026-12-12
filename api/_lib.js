@@ -117,7 +117,10 @@ const rota =
   async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
-      if (req.method !== metodo) return res.status(405).json({ erro: 'Método não permitido' });
+      if (req.method !== metodo) {
+        res.setHeader('Allow', metodo);
+        return res.status(405).json({ erro: 'Método não permitido' });
+      }
       if (!origemOk(req)) return res.status(403).json({ erro: 'Origem não permitida' }); // CSRF: antes de qualquer acesso ao banco
       const falta = OBRIGATORIAS.filter(k => !process.env[k]);
       if (falta.length) throw erro('Variáveis de ambiente ausentes: ' + falta.join(', '), 500);
