@@ -92,3 +92,39 @@ test('excluir título: oferece Desfazer, devolve na mesma posição e religa os 
 test('tops: o mesmo título não entra duas vezes no mesmo ranking', () => {
   assert.match(ler('public/js/telas/tops.js'), /já está neste top/);
 });
+
+/* ---------- estatísticas: cartões sem buraco e backend com menos idas ao banco ---------- */
+test('estatísticas: sem cartão de tempo, o último cartão sozinho ocupa a linha toda (sem buraco na grade)', async () => {
+  const { historiaEspectador } = await import('../public/js/views/stats.js');
+  const out = String(historiaEspectador([]));
+  assert.match(out, /class="w-card w-nota w-larga"/);
+});
+
+test('css: grades de estatísticas esticam os cartões (altura igual por linha)', () => {
+  const css = require('fs').readFileSync(require('path').join(__dirname, '../public/style.css'), 'utf8');
+  assert.match(css, /\.stats\.numeros\{[^}]*align-items:stretch/, 'a regra .stats base usa baseline; a grade precisa sobrescrever');
+  assert.match(css, /\.wrapped\{[^}]*align-items:stretch/);
+  assert.match(css, /\.w-tempo,\.w-larga\{grid-column:1\/-1\}/);
+});
+
+test('limite: registrarFalha grava as chaves em paralelo e mantém o bloqueio de cada uma', async () => {
+  const Lim = require('../api/_limite');
+  let ativas = 0,
+    pico = 0;
+  const sql = async strings => {
+    if (/insert into tentativas/.test(strings.join(''))) {
+      ativas++;
+      pico = Math.max(pico, ativas);
+      await new Promise(r => setTimeout(r, 5));
+      ativas--;
+      return [{ falhas: 1 }];
+    }
+    return [];
+  };
+  await Lim.registrarFalha(sql, [
+    { k: 'a', limite: 5 },
+    { k: 'b', limite: 5 },
+    { k: 'c', limite: 5 },
+  ]);
+  assert.equal(pico, 3);
+});
