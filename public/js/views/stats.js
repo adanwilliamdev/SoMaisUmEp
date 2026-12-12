@@ -30,7 +30,8 @@ const num1 = n => String(n).replace('.', ',');
 const maiuscula = t => t.charAt(0).toUpperCase() + t.slice(1);
 
 // Cada cartão da história: título pequeno, destaque grande e uma frase. Só aparece o que tem dados.
-const cartao = (cls, kicker, destaque, texto) => html`<article class="w-card ${cls}"><small>${kicker}</small><b>${destaque}</b><p>${texto}</p></article>`;
+const cartao = (cls, kicker, destaque, texto, larga = false) =>
+  html`<article class="w-card ${cls}${larga ? ' w-larga' : ''}"><small>${kicker}</small><b>${destaque}</b><p>${texto}</p></article>`;
 const nomeJeito = { rigoroso: 'Crítico rigoroso', equilibrado: 'Olhar equilibrado', generoso: 'Coração generoso' };
 const pontos = n => `${num1(n)} ponto${n <= 1 ? '' : 's'}`;
 
@@ -41,40 +42,45 @@ function cartaoTempo(tempo) {
   return cartao('w-tempo', 'Tempo dedicado a histórias', grande, `Sem piscar, sem dormir. ${iguais}`);
 }
 
-function cartaoMes(mes) {
+function cartaoMes(mes, larga) {
   const marcados = mes.valor === 1 ? 'episódio ou filme marcado' : 'episódios e filmes marcados';
   const fim = mes.atual ? '. E o mês ainda não acabou.' : '.';
-  return cartao('w-mes', 'Seu mês mais ativo', maiuscula(mes.rotulo), `${mes.valor} ${marcados}${fim}`);
+  return cartao('w-mes', 'Seu mês mais ativo', maiuscula(mes.rotulo), `${mes.valor} ${marcados}${fim}`, larga);
 }
 
-function cartaoNota(j) {
+function cartaoNota(j, larga) {
   const base = `Média ${num1(j.media)} em ${j.n} ${j.n === 1 ? 'título' : 'títulos'}`;
   if (!j.perfil) {
     const aviso = `${base}. Avalie pelo menos 3 para descobrir que tipo de crítico você é.`;
-    return cartao('w-nota', 'Seu jeito de avaliar', `Média ${num1(j.media)}`, aviso);
+    return cartao('w-nota', 'Seu jeito de avaliar', `Média ${num1(j.media)}`, aviso, larga);
   }
   const dez = j.dezes === 1 ? 'virou 10' : 'viraram 10';
   const dezes = j.dezes ? ` e ${j.dezes} ${dez}` : '';
   let dif = '';
   if (j.dif != null && Math.abs(j.dif) < 0.3) dif = ' Você anda alinhado com a nota média do TMDb.';
   else if (j.dif != null) dif = ` Você dá, em média, ${pontos(Math.abs(j.dif))} ${j.dif > 0 ? 'a mais' : 'a menos'} que o TMDb.`;
-  return cartao('w-nota', 'Seu jeito de avaliar', nomeJeito[j.perfil], `${base}: ${j.pctAltas}% das notas são 8 ou mais${dezes}.${dif}`);
+  return cartao('w-nota', 'Seu jeito de avaliar', nomeJeito[j.perfil], `${base}: ${j.pctAltas}% das notas são 8 ou mais${dezes}.${dif}`, larga);
 }
 
-function cartaoCampeao(c) {
+function cartaoCampeao(c, larga) {
   const tempo = `${duracaoTexto(c.minutos)} da sua vida, e valeu cada minuto.`;
-  return cartao('w-campeao', 'Onde você mais investiu tempo', c.nome, tempo);
+  return cartao('w-campeao', 'Onde você mais investiu tempo', c.nome, tempo, larga);
 }
 
 export function historiaEspectador(series) {
   const { mesAtivo, jeito, tempo, campeao } = perfilEspectador(series);
   const dica = 'Dê notas aos títulos que você viu para descobrir se é um crítico rigoroso ou de coração generoso.';
-  const out = [];
-  if (tempo) out.push(cartaoTempo(tempo));
-  if (mesAtivo) out.push(cartaoMes(mesAtivo));
-  out.push(jeito ? cartaoNota(jeito) : cartao('w-nota', 'Seu jeito de avaliar', 'Ainda sem notas', dica));
-  if (campeao) out.push(cartaoCampeao(campeao));
-  return html`<section class="wrapped" aria-label="Sua história como espectador">${out}</section>`;
+  // O cartão de tempo ocupa a linha toda; os demais ficam de dois em dois. Se sobrar um sozinho na última linha, ele também ocupa a linha toda
+  // (antes sobrava um buraco quando não havia o cartão de tempo). `ultimo` marca esse cartão.
+  const restantes = (mesAtivo ? 1 : 0) + 1 + (campeao ? 1 : 0);
+  const sozinho = restantes % 2 === 1;
+  const cards = [];
+  if (tempo) cards.push(cartaoTempo(tempo));
+  if (mesAtivo) cards.push(cartaoMes(mesAtivo, false));
+  const notaFinal = !campeao && sozinho;
+  cards.push(jeito ? cartaoNota(jeito, notaFinal) : cartao('w-nota', 'Seu jeito de avaliar', 'Ainda sem notas', dica, notaFinal));
+  if (campeao) cards.push(cartaoCampeao(campeao, sozinho));
+  return html`<section class="wrapped" aria-label="Sua história como espectador">${cards}</section>`;
 }
 
 export function viewStats() {
