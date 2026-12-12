@@ -512,21 +512,22 @@ details.colar summary{margin-bottom:8px;color:var(--mut);font-size:.9rem;font-we
 .obs-in{width:100%;padding:7px 12px;font-size:.88rem}
 
 /* ===== estatísticas: cartões de superfície, um por história ===== */
-.wrapped{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:6px 0 40px}
-.w-card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:24px;border-radius:var(--r-g);background:var(--card);border:1px solid var(--line)}
+.wrapped{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:16px;margin:6px 0 40px}
+.w-card{display:flex;flex-direction:column;justify-content:flex-start;gap:8px;min-width:0;min-height:10.5rem;padding:24px;border-radius:var(--r-g);background:var(--card);border:1px solid var(--line)}
 .w-card small{color:var(--mut);font-size:.8rem;font-weight:500}
 .w-card b{color:var(--tx);font-size:clamp(1.5rem,3.6vw,2.1rem);font-weight:700;line-height:1.12;letter-spacing:-.03em;overflow-wrap:anywhere}
-.w-card p{color:var(--mut);font-size:.94rem;font-weight:400;line-height:1.6}
-.w-tempo{grid-column:1/-1;padding:32px 28px;background:radial-gradient(40rem 16rem at 0 0,color-mix(in srgb,var(--acc) 13%,transparent),transparent 70%),var(--card)}
+.w-card p{margin-top:auto;padding-top:4px;color:var(--mut);font-size:.94rem;font-weight:400;line-height:1.6}
+.w-tempo{padding:32px 28px;background:radial-gradient(40rem 16rem at 0 0,color-mix(in srgb,var(--acc) 13%,transparent),transparent 70%),var(--card)}
 .w-tempo b{font-size:clamp(2.4rem,8vw,4.6rem);font-weight:700;color:var(--acc);letter-spacing:-.04em;word-spacing:.08em;line-height:1}
-.wrapped>.w-card:last-child:nth-child(even),.wrapped>.w-card:only-child{grid-column:1/-1}
+/* largura total: o cartão de tempo e, quando sobra um cartão sozinho na última linha, esse cartão (classe posta em views/stats.js) */
+.w-tempo,.w-larga{grid-column:1/-1}
 .w-campeao{background:var(--card2)}
-.stats.numeros{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:0 0 20px}
-.stats.numeros .stat{display:block;padding:18px 20px;border:1px solid var(--line);border-radius:var(--r-g);background:var(--card);white-space:normal;transition:transform .35s var(--ease-out),border-color .2s}
+.stats.numeros{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch;gap:14px;margin:0 0 20px}
+.stats.numeros .stat{display:flex;flex-direction:column;justify-content:space-between;gap:6px;min-height:6.5rem;padding:18px 20px;border:1px solid var(--line);border-radius:var(--r-g);background:var(--card);white-space:normal;transition:transform .35s var(--ease-out),border-color .2s}
 .stats.numeros .stat:hover{transform:translateY(-3px);border-color:var(--line2)}
 .stats.numeros .stat b{display:block;font-size:2rem;font-weight:700;letter-spacing:-.04em}
 .stats.numeros .stat.ouro b{color:var(--ouro)}
-.stats.numeros .stat span{display:block;margin-top:6px;font-size:.86rem;font-weight:500}
+.stats.numeros .stat span{display:block;font-size:.86rem;font-weight:500;line-height:1.35;text-wrap:balance}
 .stats-sec{margin:0 0 14px}
 .stats.numeros+.aviso{margin:4px 0 34px}
 .graf-caixa{margin-bottom:12px;padding:22px 18px 10px;overflow-x:hidden;border:1px solid var(--line);border-radius:var(--r-g);background:var(--card)}
@@ -672,7 +673,9 @@ img.fade.ok{opacity:1}
   dialog input[type=text],dialog input[type=number],dialog input[type=password],dialog input[type=search],dialog select{min-height:48px}
   .auth-form{padding:26px 22px}
   .wrapped,.stats.numeros{grid-template-columns:minmax(0,1fr)}
+  .w-card{min-height:0}
   .stats.numeros{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stats.numeros .stat{min-height:5.75rem}
   .radar-item .capa,.radar-item .sk-capa{width:78px}
   /* o balão alinha com a borda da tela (cartão 14 px + capa 78 px + espaço 16 px) em vez de sair pela direita */
   .porque-balao{left:-108px;width:min(340px,calc(100vw - 28px))}
