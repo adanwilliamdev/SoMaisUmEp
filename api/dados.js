@@ -47,13 +47,18 @@ const dados = rota('GET', async (req, res, u) => {
   // (lock em /api/sync) e a versão sobe a cada uma, qualquer gravação posterior terá versão MAIOR: o navegador usa a marca como ?desde=
   // seguinte sem perder nada (e sem a "folga de 5 s" que o relógio exigia). Lida antes dos dados: se algo entrar no meio, só vem repetido.
   const marca = Math.max(Number(a.m) || 0, Number(b.m) || 0, Number(tm && tm.m) || 0);
+  // A leitura dos registros de exclusão (tombos) vem DEPOIS da leitura de `tm` acima, de propósito: assim ela enxerga tudo o que `tm` enxergou
+  // (a marca nunca passa de uma exclusão que a lista não traz). Os links públicos e a poda vão na mesma rodada, sem custo de ordem.
   let ids = null,
-    apagados = null;
+    apagados = null,
+    links = p.filter(r => r.publico);
   if (desde) {
-    const [[usr], tombos] = await Promise.all([
+    const [[usr], tombos, publicos] = await Promise.all([
       sql`select poda_ate from usuarios where id = ${u.id}`,
       sql`select tipo, id from apagados where user_id = ${u.id} and versao >= ${desde}`,
+      sql`select id, publico from tops where user_id = ${u.id} and publico is not null`,
     ]);
+    links = publicos;
     if (usr && desde > Number(usr.poda_ate)) {
       apagados = { series: tombos.filter(r => r.tipo === 'T').map(r => r.id), tops: tombos.filter(r => r.tipo === 'P').map(r => r.id) };
     } else {
@@ -61,7 +66,6 @@ const dados = rota('GET', async (req, res, u) => {
       ids = { series: a.map(r => r.id), tops: b.map(r => r.id) };
     }
   }
-  const links = desde ? await sql`select id, publico from tops where user_id = ${u.id} and publico is not null` : p.filter(r => r.publico);
   res.json({
     usuario: { id: u.id, nome: u.nome, email: u.email },
     blob, // se true, as capas enviadas vão para o Vercel Blob
