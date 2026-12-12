@@ -56,17 +56,20 @@ async function verificar(sql, lista) {
   }
 }
 
+// Cada chave é independente das outras: as gravações rodam em paralelo (uma ida ao banco em vez de duas ou três por tentativa errada).
 async function registrarFalha(sql, lista) {
   const agora = Date.now();
-  for (const { k, limite, fixoAte } of lista) {
-    const [r] = await sql`
+  await Promise.all(
+    lista.map(async ({ k, limite, fixoAte }) => {
+      const [r] = await sql`
       insert into tentativas (chave, falhas, ate, ultima) values (${k}, 1, 0, ${agora})
       on conflict (chave) do update set
         falhas = case when tentativas.ultima < ${agora - 864e5} then 1 else tentativas.falhas + 1 end, ultima = ${agora}
       returning falhas`;
-    const ms = fixoAte ? (r.falhas >= limite ? fixoAte - agora : 0) : bloqueioMs(r.falhas, limite);
-    if (ms > 0) await sql`update tentativas set ate = ${agora + ms} where chave = ${k}`;
-  }
+      const ms = fixoAte ? (r.falhas >= limite ? fixoAte - agora : 0) : bloqueioMs(r.falhas, limite);
+      if (ms > 0) await sql`update tentativas set ate = ${agora + ms} where chave = ${k}`;
+    }),
+  );
 }
 
 const limpar = (sql, lista) => sql`delete from tentativas where chave = any(${lista.map(c => c.k)})`;
